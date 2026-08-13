@@ -32,9 +32,19 @@ jobs:
       - name: Build backend
         run: npm run build:backend
 
+      - name: Prepare deployment package
+        run: |
+          mkdir -p deploy
+          cp -r packages/backend/dist deploy/
+          cp -r packages/backend/prisma deploy/
+          cp packages/backend/package.json deploy/
+          cp package-lock.json deploy/
+          cd deploy && npm install --omit=dev --ignore-scripts
+          npx prisma generate
+
       - name: Deploy to Azure Web App
         uses: azure/webapps-deploy@v3
         with:
           app-name: 'app-stock-monitor-api'
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: packages/backend
+          package: deploy
