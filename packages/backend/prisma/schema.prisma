@@ -1,0 +1,133 @@
+// B3 Stock Monitor - Prisma Schema
+// Datasource: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum AlertStatus {
+  ACTIVE
+  TRIGGERED
+  DISMISSED
+}
+
+enum NotificationChannel {
+  BROWSER_PUSH
+  EMAIL
+  SMS
+}
+
+model User {
+  id                   String                     @id @default(uuid())
+  email                String                     @unique
+  name                 String
+  passwordHash         String
+  role                 Role                       @default(USER)
+  isActive             Boolean                    @default(true)
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+  portfolios           Portfolio[]
+  alerts               Alert[]
+  notificationChannels UserNotificationChannel[]
+  refreshTokens        RefreshToken[]
+  notificationLogs     NotificationLog[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Portfolio {
+  id              String           @id @default(uuid())
+  name            String
+  refreshInterval Int              @default(30) // seconds
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stocks          PortfolioStock[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([userId])
+}
+
+model Stock {
+  id         String           @id @default(uuid())
+  ticker     String           @unique
+  name       String
+  sector     String?
+  portfolios PortfolioStock[]
+  alerts     Alert[]
+  createdAt  DateTime         @default(now())
+}
+
+model PortfolioStock {
+  id          String    @id @default(uuid())
+  portfolioId String
+  portfolio   Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  stockId     String
+  stock       Stock     @relation(fields: [stockId], references: [id])
+  addedAt     DateTime  @default(now())
+
+  @@unique([portfolioId, stockId])
+}
+
+model Alert {
+  id          String      @id @default(uuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stockId     String
+  stock       Stock       @relation(fields: [stockId], references: [id])
+  upperLimit  Float?
+  lowerLimit  Float?
+  status      AlertStatus @default(ACTIVE)
+  triggeredAt DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([stockId])
+}
+
+model UserNotificationChannel {
+  id        String              @id @default(uuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   NotificationChannel
+  config    Json // e.g., { email: '...', phone: '...', pushSubscription: {...} }
+  isActive  Boolean             @default(true)
+  createdAt DateTime            @default(now())
+
+  @@unique([userId, channel])
+}
+
+model NotificationLog {
+  id      String              @id @default(uuid())
+  userId  String
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alertId String
+  channel NotificationChannel
+  message String
+  sentAt  DateTime            @default(now())
+  success Boolean
+  error   String?
+
+  @@index([userId])
+  @@index([alertId])
+}

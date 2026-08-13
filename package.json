@@ -1,0 +1,27 @@
+{
+  "name": "b3-stock-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "B3 Stock Monitoring Web Application - monorepo root",
+  "workspaces": [
+    "packages/backend",
+    "packages/frontend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=packages/backend & npm run dev --workspace=packages/frontend",
+    "dev:backend": "npm run dev --workspace=packages/backend",
+    "dev:frontend": "npm run dev --workspace=packages/frontend",
+    "build": "npm run build --workspace=packages/backend && npm run build --workspace=packages/frontend",
+    "build:backend": "npm run build --workspace=packages/backend",
+    "build:frontend": "npm run build --workspace=packages/frontend",
+    "start": "npm run start --workspace=packages/backend",
+    "prisma:generate": "npm run prisma:generate --workspace=packages/backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=packages/backend",
+    "prisma:seed": "npm run prisma:seed --workspace=packages/backend",
+    "lint": "npm run lint --workspace=packages/backend && npm run lint --workspace=packages/frontend"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
