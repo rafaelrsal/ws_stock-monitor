@@ -5,18 +5,31 @@ import type { PriceUpdateEvent, StockQuote } from '../types';
 
 const WS_URL = import.meta.env.VITE_WS_URL ?? 'http://localhost:4000';
 
+// Maximum number of price points retained per ticker for the session chart.
+const MAX_HISTORY_POINTS = 200;
+
+export interface PricePoint {
+  time: number;
+  price: number;
+}
+
 /**
  * Subscribes to real-time price updates for a portfolio over Socket.IO.
- * Returns the latest quotes keyed by ticker and a setter to change the
+ * Returns the latest quotes keyed by ticker, a rolling session price
+ * history per ticker (for charting), and a setter to change the
  * portfolio's refresh interval on the server.
  */
 export function useStockSocket(portfolioId: string | undefined) {
   const [quotes, setQuotes] = useState<Record<string, StockQuote>>({});
+  const [history, setHistory] = useState<Record<string, PricePoint[]>>({});
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
     if (!portfolioId) return undefined;
+
+    setQuotes({});
+    setHistory({});
 
     const token = getAccessToken();
     const socket = io(WS_URL, {
@@ -41,6 +54,15 @@ export function useStockSocket(portfolioId: string | undefined) {
         }
         return next;
       });
+      setHistory((prev) => {
+        const next = { ...prev };
+        for (const quote of payload.quotes) {
+          const existing = next[quote.ticker] ?? [];
+          const point: PricePoint = { time: quote.timestamp, price: quote.price };
+          next[quote.ticker] = [...existing, point].slice(-MAX_HISTORY_POINTS);
+        }
+        return next;
+      });
     });
 
     return () => {
@@ -54,5 +76,5 @@ export function useStockSocket(portfolioId: string | undefined) {
     socketRef.current?.emit('portfolio:setInterval', { portfolioId, refreshInterval });
   }
 
-  return { quotes, connected, setRefreshInterval };
+  return { quotes, history, connected, setRefreshInterval };
 }

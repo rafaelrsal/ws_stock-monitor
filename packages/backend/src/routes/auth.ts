@@ -85,4 +85,20 @@ router.get(
   })
 );
 
+const updateProfileSchema = z.object({
+  displayName: z.string().min(1, 'Display name cannot be empty'),
+});
+
+router.put(
+  '/profile',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
+
+    const user = await authService.updateProfile(req.user!.sub, parsed.data.displayName);
+    res.json({ user });
+  })
+);
+
 export default router;

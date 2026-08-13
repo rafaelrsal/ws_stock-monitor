@@ -19,6 +19,7 @@ export interface SafeUser {
   id: string;
   email: string;
   name: string;
+  displayName: string | null;
   role: Role;
   isActive: boolean;
   createdAt: Date;
@@ -29,6 +30,7 @@ function toSafeUser(user: User): SafeUser {
     id: user.id,
     email: user.email,
     name: user.name,
+    displayName: user.displayName,
     role: user.role,
     isActive: user.isActive,
     createdAt: user.createdAt,
@@ -135,6 +137,11 @@ export async function logout(refreshToken: string): Promise<void> {
 export async function getUserById(userId: string): Promise<SafeUser | null> {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   return user ? toSafeUser(user) : null;
+}
+
+export async function updateProfile(userId: string, displayName: string): Promise<SafeUser> {
+  const user = await prisma.user.update({ where: { id: userId }, data: { displayName } });
+  return toSafeUser(user);
 }
 
 export { prisma };

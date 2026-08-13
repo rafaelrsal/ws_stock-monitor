@@ -39,7 +39,7 @@ router.post(
       throw new BadRequestError('At least one of upperLimit or lowerLimit is required');
     }
 
-    const alert = await alertService.createAlert(req.user!.sub, ticker, upperLimit, lowerLimit);
+    const alert = await alertService.createAlert(req.user!.sub, req.user!.role, ticker, upperLimit, lowerLimit);
     res.status(201).json({ alert });
   })
 );

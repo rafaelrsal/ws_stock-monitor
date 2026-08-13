@@ -1,11 +1,18 @@
-export type Role = 'ADMIN' | 'USER';
+export type Role = 'ADMIN' | 'USER' | 'USER_PREMIUM_P1';
 export type AlertStatus = 'ACTIVE' | 'TRIGGERED' | 'DISMISSED';
 export type NotificationChannelType = 'BROWSER_PUSH' | 'EMAIL' | 'SMS';
+
+export const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: 'Admin',
+  USER: 'User',
+  USER_PREMIUM_P1: 'User Premium P1',
+};
 
 export interface User {
   id: string;
   email: string;
   name: string;
+  displayName: string | null;
   role: Role;
   isActive: boolean;
   createdAt: string;
@@ -74,6 +81,10 @@ export interface StockQuote {
   ticker: string;
   price: number;
   previousClose: number;
+  open: number;
+  high: number;
+  low: number;
+  change: number;
   changePercent: number;
   timestamp: number;
 }

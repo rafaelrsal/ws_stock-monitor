@@ -1,10 +1,21 @@
-import { AlertStatus, PrismaClient } from '@prisma/client';
-import { ForbiddenError, NotFoundError } from '../utils/errors';
+import { AlertStatus, PrismaClient, Role } from '@prisma/client';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors';
 import { getStockByTicker } from './stockService';
 import type { StockQuote } from './b3DataService';
 import { sendAlertNotification } from './notificationService';
 
 const prisma = new PrismaClient();
+
+// Max number of ACTIVE alerts allowed per role. ADMIN has no limit (undefined = unlimited).
+const ALERT_LIMITS_BY_ROLE: Record<Role, number | undefined> = {
+  [Role.USER]: 5,
+  [Role.USER_PREMIUM_P1]: 50,
+  [Role.ADMIN]: undefined,
+};
+
+export function getAlertLimitForRole(role: Role): number | undefined {
+  return ALERT_LIMITS_BY_ROLE[role];
+}
 
 export async function listAlertsForUser(userId: string) {
   return prisma.alert.findMany({
@@ -23,10 +34,21 @@ async function getAlertOwned(alertId: string, userId: string) {
 
 export async function createAlert(
   userId: string,
+  role: Role,
   ticker: string,
   upperLimit?: number,
   lowerLimit?: number
 ) {
+  const limit = getAlertLimitForRole(role);
+  if (limit !== undefined) {
+    const activeCount = await prisma.alert.count({ where: { userId, status: AlertStatus.ACTIVE } });
+    if (activeCount >= limit) {
+      throw new BadRequestError(
+        `Alert limit reached: your plan allows a maximum of ${limit} active alerts`
+      );
+    }
+  }
+
   const stock = await getStockByTicker(ticker);
   return prisma.alert.create({
     data: { userId, stockId: stock.id, upperLimit, lowerLimit },

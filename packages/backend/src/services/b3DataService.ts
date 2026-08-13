@@ -6,6 +6,10 @@ export interface StockQuote {
   ticker: string;
   price: number;
   previousClose: number;
+  open: number;
+  high: number;
+  low: number;
+  change: number;
   changePercent: number;
   timestamp: number;
 }
@@ -34,6 +38,9 @@ export const B3_TICKERS: TickerSeed[] = [
 interface PriceState {
   price: number;
   previousClose: number;
+  open: number;
+  high: number;
+  low: number;
 }
 
 // In-memory state for the random walk simulation, keyed by ticker.
@@ -41,7 +48,13 @@ const priceState = new Map<string, PriceState>();
 
 function initState(): void {
   for (const t of B3_TICKERS) {
-    priceState.set(t.ticker, { price: t.basePrice, previousClose: t.basePrice });
+    priceState.set(t.ticker, {
+      price: t.basePrice,
+      previousClose: t.basePrice,
+      open: t.basePrice,
+      high: t.basePrice,
+      low: t.basePrice,
+    });
   }
 }
 initState();
@@ -61,14 +74,21 @@ function stepTicker(ticker: string): StockQuote {
   const newPrice = Math.max(0.01, state.price * (1 + drift));
 
   state.price = Math.round(newPrice * 100) / 100;
+  state.high = Math.max(state.high, state.price);
+  state.low = Math.min(state.low, state.price);
   priceState.set(ticker, state);
 
-  const changePercent = ((state.price - state.previousClose) / state.previousClose) * 100;
+  const change = state.price - state.open;
+  const changePercent = (change / state.open) * 100;
 
   return {
     ticker,
     price: state.price,
     previousClose: state.previousClose,
+    open: state.open,
+    high: state.high,
+    low: state.low,
+    change: Math.round(change * 100) / 100,
     changePercent: Math.round(changePercent * 100) / 100,
     timestamp: Date.now(),
   };
@@ -89,10 +109,16 @@ export function getAllQuotes(): StockQuote[] {
   return B3_TICKERS.map((t) => getQuote(t.ticker));
 }
 
-/** Resets the daily "previous close" reference to the current price for all tickers. */
+/** Resets the daily "previous close" reference and OHLC values to the current price for all tickers. */
 export function markCloseOfDay(): void {
   for (const [ticker, state] of priceState.entries()) {
-    priceState.set(ticker, { price: state.price, previousClose: state.price });
+    priceState.set(ticker, {
+      price: state.price,
+      previousClose: state.price,
+      open: state.price,
+      high: state.price,
+      low: state.price,
+    });
   }
 }
 

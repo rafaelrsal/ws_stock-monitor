@@ -5,11 +5,14 @@ import Dashboard from './pages/Dashboard';
 import PortfolioDetail from './pages/PortfolioDetail';
 import Alerts from './pages/Alerts';
 import NotificationSettings from './pages/NotificationSettings';
+import Profile from './pages/Profile';
 import AdminPanel from './pages/admin/AdminPanel';
 import UserManagement from './pages/admin/UserManagement';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
+import PortfolioScopeGuard from './components/PortfolioScopeGuard';
+import { PortfolioProvider } from './contexts/PortfolioContext';
 
 export default function App() {
   return (
@@ -20,15 +23,39 @@ export default function App() {
       <Route
         element={
           <ProtectedRoute>
-            <Layout />
+            <PortfolioProvider>
+              <Layout />
+            </PortfolioProvider>
           </ProtectedRoute>
         }
       >
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/portfolios/:id" element={<PortfolioDetail />} />
-        <Route path="/alerts" element={<Alerts />} />
+        <Route
+          path="/dashboard"
+          element={
+            <PortfolioScopeGuard>
+              <Dashboard />
+            </PortfolioScopeGuard>
+          }
+        />
+        <Route
+          path="/portfolios/:id"
+          element={
+            <PortfolioScopeGuard>
+              <PortfolioDetail />
+            </PortfolioScopeGuard>
+          }
+        />
+        <Route
+          path="/alerts"
+          element={
+            <PortfolioScopeGuard>
+              <Alerts />
+            </PortfolioScopeGuard>
+          }
+        />
         <Route path="/notifications" element={<NotificationSettings />} />
+        <Route path="/profile" element={<Profile />} />
 
         <Route
           path="/admin"

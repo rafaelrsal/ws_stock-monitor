@@ -1,10 +1,12 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import PortfolioSwitcher from './PortfolioSwitcher';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/alerts', label: 'Alerts' },
   { to: '/notifications', label: 'Notifications' },
+  { to: '/profile', label: 'Profile' },
 ];
 
 export default function Layout() {
@@ -21,7 +23,12 @@ export default function Layout() {
       <aside className="flex w-64 flex-col border-r border-gray-200 bg-white">
         <div className="border-b border-gray-200 px-6 py-5">
           <h1 className="text-lg font-bold text-brand-700">B3 Stock Monitor</h1>
+          <p className="mt-1 truncate text-sm text-gray-600">
+            Bem-vindo, {user?.displayName || user?.name}!
+          </p>
         </div>
+
+        <PortfolioSwitcher />
 
         <nav className="flex-1 space-y-1 px-3 py-4">
           {navItems.map((item) => (
