@@ -54,4 +54,12 @@ router.get(
   })
 );
 
+router.get(
+  '/log',
+  asyncHandler(async (req, res) => {
+    const log = await notificationService.listRecentNotificationLog(req.user!.sub, 10);
+    res.json({ log });
+  })
+);
+
 export default router;

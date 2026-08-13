@@ -8,7 +8,8 @@ import { useAlerts } from '../hooks/useAlerts';
 import { useToast } from '../hooks/useToast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddStockPanel from '../components/stocks/AddStockPanel';
-import type { Portfolio, PortfolioStock } from '../types';
+import { ASSET_TYPE_LABELS } from '../types';
+import type { Portfolio, PortfolioStock, AssetType } from '../types';
 
 type SortKey = 'ticker' | 'name' | 'sector' | 'addedAt' | 'price';
 type SortDir = 'asc' | 'desc';
@@ -61,6 +62,7 @@ export default function StockManagement() {
   const { alertsQuery, createAlert } = useAlerts();
 
   const [search, setSearch] = useState('');
+  const [assetFilter, setAssetFilter] = useState<'ALL' | AssetType>('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('ticker');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -137,9 +139,12 @@ export default function StockManagement() {
   const rows = useMemo(() => {
     const list = portfolio?.stocks ?? [];
     const q = search.trim().toLowerCase();
-    const filtered = q
+    let filtered = q
       ? list.filter((ps) => ps.stock.ticker.toLowerCase().includes(q) || ps.stock.name.toLowerCase().includes(q))
       : list;
+    if (assetFilter !== 'ALL') {
+      filtered = filtered.filter((ps) => ps.stock.assetType === assetFilter);
+    }
 
     const sorted = [...filtered].sort((a, b) => {
       let cmp = 0;
@@ -168,7 +173,7 @@ export default function StockManagement() {
 
     // Favorites always float to the top regardless of the chosen sort.
     return sorted.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
-  }, [portfolio, search, sortKey, sortDir, quotes]);
+  }, [portfolio, search, assetFilter, sortKey, sortDir, quotes]);
 
   const sectorBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
@@ -273,14 +278,35 @@ export default function StockManagement() {
       {/* Add Stock Panel */}
       <AddStockPanel portfolioId={portfolioId} existingTickers={existingTickers} onAdded={invalidatePortfolio} />
 
-      {/* Search + Bulk actions */}
+      {/* Search + Asset Filter + Bulk actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por ticker ou nome..."
-          className="w-full max-w-xs rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por ticker ou nome..."
+            className="w-full max-w-xs rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+          <div className="flex gap-1 rounded-md border border-gray-200 bg-white p-1 shadow-sm">
+            {(
+              [
+                { key: 'ALL', label: 'Todos' },
+                { key: 'STOCK', label: 'Ações' },
+                { key: 'FII', label: 'FIIs' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setAssetFilter(f.key)}
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  assetFilter === f.key ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
         {selectedIds.size > 0 && (
           <button
             onClick={() => setConfirmBulkRemove(true)}
@@ -306,6 +332,7 @@ export default function StockManagement() {
               </th>
               <th className="px-3 py-2"></th>
               <Header label="Ticker" sortKey="ticker" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+              <th className="px-3 py-2">Tipo</th>
               <Header label="Nome" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Setor" sortKey="sector" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Adicionado em" sortKey="addedAt" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
@@ -337,6 +364,15 @@ export default function StockManagement() {
                     </button>
                   </td>
                   <td className="px-3 py-2 font-medium text-gray-900">{ps.stock.ticker}</td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        ps.stock.assetType === 'FII' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                      }`}
+                    >
+                      {ASSET_TYPE_LABELS[ps.stock.assetType]}
+                    </span>
+                  </td>
                   <td className="px-3 py-2 text-gray-600">{ps.stock.name}</td>
                   <td className="px-3 py-2 text-gray-600">{ps.stock.sector ?? '—'}</td>
                   <td className="px-3 py-2 text-gray-600">{formatDate(ps.addedAt)}</td>
@@ -393,7 +429,7 @@ export default function StockManagement() {
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-10 text-center text-gray-500">
+                <td colSpan={10} className="px-4 py-10 text-center text-gray-500">
                   {portfolio.stocks.length === 0 ? (
                     <div>
                       <p className="mb-2 text-base font-medium text-gray-600">Nenhum ativo nesta carteira ainda.</p>

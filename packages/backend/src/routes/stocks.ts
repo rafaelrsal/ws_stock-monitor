@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AssetType } from '@prisma/client';
 import { authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../utils/errors';
 import * as stockService from '../services/stockService';
@@ -18,7 +19,12 @@ router.get(
   '/search',
   asyncHandler(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const stocks = await stockService.searchStocks(q);
+    const assetTypeParam = typeof req.query.assetType === 'string' ? req.query.assetType.toUpperCase() : undefined;
+    const assetType =
+      assetTypeParam && Object.values(AssetType).includes(assetTypeParam as AssetType)
+        ? (assetTypeParam as AssetType)
+        : undefined;
+    const stocks = await stockService.searchStocks(q, assetType);
     res.json({ stocks });
   })
 );

@@ -14,22 +14,35 @@ export default function PortfolioSelector() {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [refreshInterval, setRefreshInterval] = useState(30);
+  const [copyFromId, setCopyFromId] = useState('');
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const createPortfolio = useMutation({
     mutationFn: async () => {
-      const { data } = await apiClient.post('/portfolios', { name, refreshInterval });
-      return data.portfolio as Portfolio;
+      const { data } = await apiClient.post('/portfolios', {
+        name,
+        refreshInterval,
+        copyFromPortfolioId: copyFromId || undefined,
+      });
+      return data as { portfolio: Portfolio; copiedFromName?: string; copiedCount?: number };
     },
-    onSuccess: async (portfolio) => {
+    onSuccess: async ({ portfolio, copiedFromName, copiedCount }) => {
       await queryClient.invalidateQueries({ queryKey: ['portfolios'] });
       await refetchPortfolios();
-      selectPortfolio(portfolio.id);
+      if (copiedFromName && copiedCount !== undefined) {
+        setSuccessMessage(`Carteira criada com ${copiedCount} ativo(s) copiado(s) de ${copiedFromName}.`);
+        // Give the user a moment to see the confirmation before switching scope.
+        setTimeout(() => selectPortfolio(portfolio.id), 900);
+      } else {
+        selectPortfolio(portfolio.id);
+      }
     },
   });
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
+    setSuccessMessage(null);
     createPortfolio.mutate();
   }
 
@@ -64,6 +77,9 @@ export default function PortfolioSelector() {
 
         <div className="border-t border-gray-200 pt-6">
           <h2 className="mb-3 text-sm font-semibold text-gray-700">Criar nova carteira</h2>
+          {successMessage && (
+            <p className="mb-3 rounded-md bg-green-50 px-3 py-2 text-sm text-green-700">{successMessage}</p>
+          )}
           <form onSubmit={handleCreate} className="space-y-3">
             <input
               value={name}
@@ -85,6 +101,23 @@ export default function PortfolioSelector() {
                 ))}
               </select>
             </div>
+            {portfolios.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label className="text-sm text-gray-600">Copiar ativos de uma carteira existente:</label>
+                <select
+                  value={copyFromId}
+                  onChange={(e) => setCopyFromId(e.target.value)}
+                  className="flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                >
+                  <option value="">Nenhuma (começar vazia)</option>
+                  {portfolios.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.stocks.length} ação(ões))
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="submit"
               disabled={createPortfolio.isPending}

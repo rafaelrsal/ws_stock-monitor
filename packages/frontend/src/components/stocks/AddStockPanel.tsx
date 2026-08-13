@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
+import { ASSET_TYPE_LABELS } from '../../types';
 import type { Stock } from '../../types';
 
 type Tab = 'ticker' | 'bulk' | 'import';
@@ -253,7 +254,14 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
                         }`}
                       >
                         <span>
-                          <span className="font-medium">{s.ticker}</span> — {s.name}
+                          <span className="font-medium">{s.ticker}</span> — {s.name}{' '}
+                          <span
+                            className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              s.assetType === 'FII' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
+                            {ASSET_TYPE_LABELS[s.assetType]}
+                          </span>
                         </span>
                         {already && <span className="text-xs">já na carteira</span>}
                       </button>
@@ -295,6 +303,13 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
                       <span className="text-sm text-gray-700">
                         <span className="font-medium">{s.ticker}</span> — {s.name}
                         {s.sector && <span className="text-gray-400"> ({s.sector})</span>}
+                        <span
+                          className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            s.assetType === 'FII' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                          }`}
+                        >
+                          {ASSET_TYPE_LABELS[s.assetType]}
+                        </span>
                       </span>
                     </li>
                   ))}

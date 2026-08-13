@@ -1,11 +1,17 @@
 export type Role = 'ADMIN' | 'USER' | 'USER_PREMIUM_P1';
 export type AlertStatus = 'ACTIVE' | 'TRIGGERED' | 'DISMISSED';
 export type NotificationChannelType = 'BROWSER_PUSH' | 'EMAIL' | 'SMS';
+export type AssetType = 'STOCK' | 'FII';
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Admin',
   USER: 'User',
   USER_PREMIUM_P1: 'User Premium P1',
+};
+
+export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
+  STOCK: 'Ação',
+  FII: 'FII',
 };
 
 export interface User {
@@ -23,6 +29,7 @@ export interface Stock {
   ticker: string;
   name: string;
   sector: string | null;
+  assetType: AssetType;
   createdAt: string;
 }
 
@@ -88,6 +95,8 @@ export interface StockQuote {
   low: number;
   change: number;
   changePercent: number;
+  volume: number;
+  assetType: AssetType;
   timestamp: number;
 }
 

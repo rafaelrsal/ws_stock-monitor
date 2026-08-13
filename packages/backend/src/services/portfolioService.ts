@@ -39,6 +39,49 @@ export async function createPortfolio(userId: string, name: string, refreshInter
   });
 }
 
+export interface CreatePortfolioResult {
+  portfolio: Awaited<ReturnType<typeof createPortfolio>>;
+  copiedFromName?: string;
+  copiedCount?: number;
+}
+
+/**
+ * Creates a new portfolio and, if copyFromPortfolioId is provided, copies all
+ * PortfolioStock entries (including notes and isFavorite) from the source
+ * portfolio into the newly created one. The source portfolio must belong to
+ * the same user.
+ */
+export async function createPortfolioWithOptionalCopy(
+  userId: string,
+  name: string,
+  refreshInterval: number | undefined,
+  copyFromPortfolioId?: string
+): Promise<CreatePortfolioResult> {
+  const portfolio = await createPortfolio(userId, name, refreshInterval);
+
+  if (!copyFromPortfolioId) {
+    return { portfolio };
+  }
+
+  const source = await getPortfolioById(copyFromPortfolioId, userId); // ownership check
+  if (source.stocks.length === 0) {
+    return { portfolio, copiedFromName: source.name, copiedCount: 0 };
+  }
+
+  await prisma.portfolioStock.createMany({
+    data: source.stocks.map((ps) => ({
+      portfolioId: portfolio.id,
+      stockId: ps.stockId,
+      notes: ps.notes,
+      isFavorite: ps.isFavorite,
+    })),
+    skipDuplicates: true,
+  });
+
+  const updated = await getPortfolioById(portfolio.id, userId);
+  return { portfolio: updated, copiedFromName: source.name, copiedCount: source.stocks.length };
+}
+
 export async function updatePortfolio(
   portfolioId: string,
   userId: string,

@@ -4,7 +4,7 @@
 
 import { PrismaClient, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { B3_TICKERS } from '../src/services/b3DataService';
+import { ALL_TICKERS } from '../src/services/b3DataService';
 
 const prisma = new PrismaClient();
 
@@ -27,14 +27,14 @@ async function main() {
   });
   console.log(`Seeded admin user: ${admin.email}`);
 
-  for (const t of B3_TICKERS) {
+  for (const t of ALL_TICKERS) {
     await prisma.stock.upsert({
       where: { ticker: t.ticker },
-      update: { name: t.name, sector: t.sector },
-      create: { ticker: t.ticker, name: t.name, sector: t.sector },
+      update: { name: t.name, sector: t.sector, assetType: t.assetType },
+      create: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType },
     });
   }
-  console.log(`Seeded ${B3_TICKERS.length} B3 stocks`);
+  console.log(`Seeded ${ALL_TICKERS.length} B3 assets (stocks + FIIs)`);
 }
 
 main()

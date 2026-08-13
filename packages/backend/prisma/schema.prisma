@@ -28,6 +28,11 @@ enum NotificationChannel {
   SMS
 }
 
+enum AssetType {
+  STOCK // Ações
+  FII // Fundos Imobiliários
+}
+
 model User {
   id                   String                     @id @default(uuid())
   email                String                     @unique
@@ -74,6 +79,7 @@ model Stock {
   ticker     String           @unique
   name       String
   sector     String?
+  assetType  AssetType        @default(STOCK)
   portfolios PortfolioStock[]
   alerts     Alert[]
   createdAt  DateTime         @default(now())

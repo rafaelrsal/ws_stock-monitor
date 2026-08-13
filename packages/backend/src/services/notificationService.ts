@@ -100,6 +100,15 @@ export async function listNotificationHistory(userId: string) {
   });
 }
 
+/** Returns the most recent notification log entries for a user (default last 10). */
+export async function listRecentNotificationLog(userId: string, limit = 10) {
+  return prisma.notificationLog.findMany({
+    where: { userId },
+    orderBy: { sentAt: 'desc' },
+    take: limit,
+  });
+}
+
 /**
  * Dispatches a notification to every active channel configured for the user,
  * using the strategy pattern to route to the correct delivery mechanism.

@@ -10,6 +10,7 @@ router.use(authMiddleware);
 const createSchema = z.object({
   name: z.string().min(1),
   refreshInterval: z.number().int().optional(),
+  copyFromPortfolioId: z.string().min(1).optional(),
 });
 
 const updateSchema = z.object({
@@ -56,13 +57,22 @@ router.post(
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
 
-    const { name, refreshInterval } = parsed.data;
+    const { name, refreshInterval, copyFromPortfolioId } = parsed.data;
     if (refreshInterval !== undefined && !portfolioService.isValidRefreshInterval(refreshInterval)) {
       throw new BadRequestError('refreshInterval must be one of: 5, 10, 30, 60, 300 seconds');
     }
 
-    const portfolio = await portfolioService.createPortfolio(req.user!.sub, name, refreshInterval);
-    res.status(201).json({ portfolio });
+    const result = await portfolioService.createPortfolioWithOptionalCopy(
+      req.user!.sub,
+      name,
+      refreshInterval,
+      copyFromPortfolioId
+    );
+    res.status(201).json({
+      portfolio: result.portfolio,
+      copiedFromName: result.copiedFromName,
+      copiedCount: result.copiedCount,
+    });
   })
 );
 

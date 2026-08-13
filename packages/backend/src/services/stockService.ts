@@ -1,6 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { AssetType, PrismaClient } from '@prisma/client';
 import { NotFoundError } from '../utils/errors';
-import { B3_TICKERS, getQuote } from './b3DataService';
+import { ALL_TICKERS, getQuote } from './b3DataService';
 import type { StockQuote } from './b3DataService';
 
 const prisma = new PrismaClient();
@@ -14,12 +14,16 @@ export async function listStocks() {
   return prisma.stock.findMany({ orderBy: { ticker: 'asc' } });
 }
 
-/** Case-insensitive partial match search on ticker or name, capped to a reasonable page size. */
-export async function searchStocks(query: string) {
+/** Case-insensitive partial match search on ticker or name, capped to a reasonable page size. Optionally filtered by asset type. */
+export async function searchStocks(query: string, assetType?: AssetType) {
   const q = query.trim();
-  if (!q) return listStocks();
+  const where = assetType ? { assetType } : {};
+  if (!q) {
+    return prisma.stock.findMany({ where, orderBy: { ticker: 'asc' }, take: 20 });
+  }
   return prisma.stock.findMany({
     where: {
+      ...where,
       OR: [
         { ticker: { contains: q, mode: 'insensitive' } },
         { name: { contains: q, mode: 'insensitive' } },
@@ -39,11 +43,11 @@ export async function getStockByTicker(ticker: string) {
 }
 
 export async function ensureStocksSeeded() {
-  for (const t of B3_TICKERS) {
+  for (const t of ALL_TICKERS) {
     await prisma.stock.upsert({
       where: { ticker: t.ticker },
       update: {},
-      create: { ticker: t.ticker, name: t.name, sector: t.sector },
+      create: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType as AssetType },
     });
   }
 }
