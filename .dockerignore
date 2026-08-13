@@ -1,0 +1,9 @@
+node_modules
+packages/frontend
+packages/backend/node_modules
+packages/backend/dist
+.env
+.env.*
+*.md
+.git
+.github
