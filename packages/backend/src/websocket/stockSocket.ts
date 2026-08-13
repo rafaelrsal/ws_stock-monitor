@@ -64,7 +64,16 @@ function stopPortfolioTimer(portfolioId: string): void {
  */
 export function initStockSocket(httpServer: HttpServer): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
-    cors: { origin: env.clientUrl, credentials: true },
+    cors: {
+      origin: (origin, callback) => {
+        if (!origin || env.clientUrls.includes(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+        }
+      },
+      credentials: true,
+    },
   });
 
   io.use((socket: Socket, next) => {

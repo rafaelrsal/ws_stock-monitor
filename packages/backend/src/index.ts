@@ -19,7 +19,20 @@ import adminRoutes from './routes/admin';
 const app = express();
 const httpServer = http.createServer(app);
 
-app.use(cors({ origin: env.clientUrl, credentials: true }));
+// Support multiple allowed origins (e.g. local dev + the deployed Azure
+// Static Web App) via a comma-separated CLIENT_URL env var.
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || env.clientUrls.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
 app.use(cookieParser());
 
