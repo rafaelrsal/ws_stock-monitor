@@ -86,6 +86,8 @@ model PortfolioStock {
   stockId     String
   stock       Stock     @relation(fields: [stockId], references: [id])
   addedAt     DateTime  @default(now())
+  notes       String?
+  isFavorite  Boolean   @default(false)
 
   @@unique([portfolioId, stockId])
 }

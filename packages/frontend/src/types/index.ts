@@ -32,6 +32,8 @@ export interface PortfolioStock {
   stockId: string;
   stock: Stock;
   addedAt: string;
+  notes: string | null;
+  isFavorite: boolean;
 }
 
 export interface Portfolio {

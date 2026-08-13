@@ -21,6 +21,19 @@ const stockSchema = z.object({
   ticker: z.string().min(1),
 });
 
+const bulkAddSchema = z.object({
+  tickers: z.array(z.string().min(1)).min(1),
+});
+
+const bulkRemoveSchema = z.object({
+  stockIds: z.array(z.string().min(1)).min(1),
+});
+
+const patchStockSchema = z.object({
+  notes: z.string().max(1000).nullable().optional(),
+  isFavorite: z.boolean().optional(),
+});
+
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -91,6 +104,54 @@ router.post(
       parsed.data.ticker
     );
     res.status(201).json({ portfolioStock });
+  })
+);
+
+router.post(
+  '/:id/stocks/bulk',
+  asyncHandler(async (req, res) => {
+    const parsed = bulkAddSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
+
+    const result = await portfolioService.addStocksBulk(req.params.id, req.user!.sub, parsed.data.tickers);
+    res.status(201).json(result);
+  })
+);
+
+router.delete(
+  '/:id/stocks/bulk',
+  asyncHandler(async (req, res) => {
+    const parsed = bulkRemoveSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
+
+    const removed = await portfolioService.removeStocksBulk(req.params.id, req.user!.sub, parsed.data.stockIds);
+    res.json({ removed });
+  })
+);
+
+router.get(
+  '/:id/stocks/export',
+  asyncHandler(async (req, res) => {
+    const csv = await portfolioService.exportPortfolioStocksCsv(req.params.id, req.user!.sub);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="portfolio-stocks.csv"');
+    res.send(csv);
+  })
+);
+
+router.patch(
+  '/:id/stocks/:stockId',
+  asyncHandler(async (req, res) => {
+    const parsed = patchStockSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
+
+    const portfolioStock = await portfolioService.updatePortfolioStock(
+      req.params.id,
+      req.user!.sub,
+      req.params.stockId,
+      parsed.data
+    );
+    res.json({ portfolioStock });
   })
 );
 

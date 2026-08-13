@@ -14,6 +14,22 @@ export async function listStocks() {
   return prisma.stock.findMany({ orderBy: { ticker: 'asc' } });
 }
 
+/** Case-insensitive partial match search on ticker or name, capped to a reasonable page size. */
+export async function searchStocks(query: string) {
+  const q = query.trim();
+  if (!q) return listStocks();
+  return prisma.stock.findMany({
+    where: {
+      OR: [
+        { ticker: { contains: q, mode: 'insensitive' } },
+        { name: { contains: q, mode: 'insensitive' } },
+      ],
+    },
+    orderBy: { ticker: 'asc' },
+    take: 20,
+  });
+}
+
 export async function getStockByTicker(ticker: string) {
   const stock = await prisma.stock.findUnique({ where: { ticker: ticker.toUpperCase() } });
   if (!stock) {

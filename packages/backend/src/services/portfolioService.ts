@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors';
-import { getStockByTicker } from './stockService';
+import { getStockByTicker, getCachedQuote } from './stockService';
 
 const prisma = new PrismaClient();
 
@@ -81,4 +81,97 @@ export async function removeStockFromPortfolio(portfolioId: string, userId: stri
   await prisma.portfolioStock.deleteMany({
     where: { portfolioId, stockId: stock.id },
   });
+}
+
+export interface BulkAddResult {
+  added: string[];
+  alreadyInPortfolio: string[];
+  notFound: string[];
+}
+
+/** Adds multiple tickers to a portfolio in one pass, skipping duplicates and unknown tickers. */
+export async function addStocksBulk(portfolioId: string, userId: string, tickers: string[]): Promise<BulkAddResult> {
+  await getPortfolioById(portfolioId, userId); // ownership check
+
+  const result: BulkAddResult = { added: [], alreadyInPortfolio: [], notFound: [] };
+  const normalizedTickers = Array.from(new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean)));
+
+  for (const ticker of normalizedTickers) {
+    const stock = await prisma.stock.findUnique({ where: { ticker } });
+    if (!stock) {
+      result.notFound.push(ticker);
+      continue;
+    }
+    const existing = await prisma.portfolioStock.findUnique({
+      where: { portfolioId_stockId: { portfolioId, stockId: stock.id } },
+    });
+    if (existing) {
+      result.alreadyInPortfolio.push(ticker);
+      continue;
+    }
+    await prisma.portfolioStock.create({ data: { portfolioId, stockId: stock.id } });
+    result.added.push(ticker);
+  }
+
+  return result;
+}
+
+/** Removes multiple stocks (by PortfolioStock id or stock id) from a portfolio in one pass. */
+export async function removeStocksBulk(portfolioId: string, userId: string, stockIds: string[]): Promise<number> {
+  await getPortfolioById(portfolioId, userId); // ownership check
+  const { count } = await prisma.portfolioStock.deleteMany({
+    where: { portfolioId, stockId: { in: stockIds } },
+  });
+  return count;
+}
+
+/** Updates the notes and/or favorite flag on a single portfolio stock entry. */
+export async function updatePortfolioStock(
+  portfolioId: string,
+  userId: string,
+  stockId: string,
+  data: { notes?: string | null; isFavorite?: boolean }
+) {
+  await getPortfolioById(portfolioId, userId); // ownership check
+
+  const portfolioStock = await prisma.portfolioStock.findUnique({
+    where: { portfolioId_stockId: { portfolioId, stockId } },
+  });
+  if (!portfolioStock) {
+    throw new NotFoundError('Stock not found in this portfolio');
+  }
+
+  return prisma.portfolioStock.update({
+    where: { portfolioId_stockId: { portfolioId, stockId } },
+    data,
+    include: { stock: true },
+  });
+}
+
+function csvEscape(value: string): string {
+  if (/[",\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+/** Builds a CSV export of the portfolio's stocks with current cached prices. */
+export async function exportPortfolioStocksCsv(portfolioId: string, userId: string): Promise<string> {
+  const portfolio = await getPortfolioById(portfolioId, userId);
+
+  const header = ['Ticker', 'Company Name', 'Sector', 'Date Added', 'Current Price (R$)'];
+  const rows = portfolio.stocks.map((ps) => {
+    const quote = getCachedQuote(ps.stock.ticker);
+    return [
+      ps.stock.ticker,
+      ps.stock.name,
+      ps.stock.sector ?? '',
+      ps.addedAt.toISOString(),
+      quote ? quote.price.toFixed(2) : '',
+    ]
+      .map(csvEscape)
+      .join(',');
+  });
+
+  return [header.join(','), ...rows].join('\n');
 }

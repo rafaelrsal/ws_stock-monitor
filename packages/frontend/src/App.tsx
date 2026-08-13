@@ -3,6 +3,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import PortfolioDetail from './pages/PortfolioDetail';
+import StockManagement from './pages/StockManagement';
 import Alerts from './pages/Alerts';
 import NotificationSettings from './pages/NotificationSettings';
 import Profile from './pages/Profile';
@@ -43,6 +44,14 @@ export default function App() {
           element={
             <PortfolioScopeGuard>
               <PortfolioDetail />
+            </PortfolioScopeGuard>
+          }
+        />
+        <Route
+          path="/stocks"
+          element={
+            <PortfolioScopeGuard>
+              <StockManagement />
             </PortfolioScopeGuard>
           }
         />

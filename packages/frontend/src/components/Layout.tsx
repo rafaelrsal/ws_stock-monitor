@@ -3,10 +3,11 @@ import { useAuth } from '../hooks/useAuth';
 import PortfolioSwitcher from './PortfolioSwitcher';
 
 const navItems = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/alerts', label: 'Alerts' },
-  { to: '/notifications', label: 'Notifications' },
-  { to: '/profile', label: 'Profile' },
+  { to: '/dashboard', label: 'Dashboard', icon: '📊' },
+  { to: '/stocks', label: 'Gestão de Ativos', icon: '📈' },
+  { to: '/alerts', label: 'Alerts', icon: '🔔' },
+  { to: '/notifications', label: 'Notifications', icon: '⚙️' },
+  { to: '/profile', label: 'Profile', icon: '👤' },
 ];
 
 export default function Layout() {
@@ -41,6 +42,7 @@ export default function Layout() {
                 }`
               }
             >
+              <span className="mr-2">{item.icon}</span>
               {item.label}
             </NavLink>
           ))}

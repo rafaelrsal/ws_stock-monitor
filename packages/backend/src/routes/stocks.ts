@@ -15,6 +15,15 @@ router.get(
 );
 
 router.get(
+  '/search',
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const stocks = await stockService.searchStocks(q);
+    res.json({ stocks });
+  })
+);
+
+router.get(
   '/:ticker',
   asyncHandler(async (req, res) => {
     const stock = await stockService.getStockByTicker(req.params.ticker);
