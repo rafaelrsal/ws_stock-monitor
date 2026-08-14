@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
-import { ASSET_TYPE_LABELS } from '../../types';
-import type { Stock } from '../../types';
+import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS } from '../../types';
+import type { Stock, ExchangeCode } from '../../types';
 
 type Tab = 'ticker' | 'bulk' | 'import';
 
@@ -97,9 +97,14 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
     enabled: tab === 'bulk',
   });
 
+  const [bulkExchangeFilter, setBulkExchangeFilterState] = useState<'ALL' | ExchangeCode>('ALL');
+
   const availableStocks = useMemo(
-    () => (allStocks ?? []).filter((s) => !existingTickers.has(s.ticker)),
-    [allStocks, existingTickers]
+    () =>
+      (allStocks ?? []).filter(
+        (s) => !existingTickers.has(s.ticker) && (bulkExchangeFilter === 'ALL' || s.exchange?.code === bulkExchangeFilter)
+      ),
+    [allStocks, existingTickers, bulkExchangeFilter]
   );
 
   const [selectedTickers, setSelectedTickers] = useState<Set<string>>(new Set());
@@ -262,6 +267,11 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
                           >
                             {ASSET_TYPE_LABELS[s.assetType]}
                           </span>
+                          {s.exchange && (
+                            <span className="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                              {EXCHANGE_FLAGS[s.exchange.code]} {s.exchange.code}
+                            </span>
+                          )}
                         </span>
                         {already && <span className="text-xs">já na carteira</span>}
                       </button>
@@ -286,6 +296,26 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
 
       {tab === 'bulk' && (
         <div>
+          <div className="mb-3 flex gap-1 rounded-md border border-gray-200 bg-white p-1 shadow-sm w-fit">
+            {(
+              [
+                { key: 'ALL', label: 'Todas' },
+                { key: 'B3', label: `B3 ${EXCHANGE_FLAGS.B3}` },
+                { key: 'NYSE', label: `NYSE ${EXCHANGE_FLAGS.NYSE}` },
+                { key: 'NASDAQ', label: `NASDAQ ${EXCHANGE_FLAGS.NASDAQ}` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setBulkExchangeFilterState(f.key)}
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  bulkExchangeFilter === f.key ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
           {availableStocks.length === 0 ? (
             <p className="text-sm text-gray-500">Todos os ativos disponíveis já estão nesta carteira.</p>
           ) : (
@@ -310,6 +340,11 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
                         >
                           {ASSET_TYPE_LABELS[s.assetType]}
                         </span>
+                        {s.exchange && (
+                          <span className="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                            {EXCHANGE_FLAGS[s.exchange.code]} {s.exchange.code}
+                          </span>
+                        )}
                       </span>
                     </li>
                   ))}

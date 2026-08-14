@@ -8,8 +8,8 @@ import { useAlerts } from '../hooks/useAlerts';
 import { useToast } from '../hooks/useToast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddStockPanel from '../components/stocks/AddStockPanel';
-import { ASSET_TYPE_LABELS } from '../types';
-import type { Portfolio, PortfolioStock, AssetType } from '../types';
+import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS, formatPriceForExchange } from '../types';
+import type { Portfolio, PortfolioStock, AssetType, ExchangeCode } from '../types';
 
 type SortKey = 'ticker' | 'name' | 'sector' | 'addedAt' | 'price';
 type SortDir = 'asc' | 'desc';
@@ -21,9 +21,9 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function formatCurrency(value: number | undefined) {
+function formatCurrency(value: number | undefined, exchangeCode?: ExchangeCode) {
   if (value === undefined) return '—';
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  return formatPriceForExchange(value, exchangeCode ?? 'B3');
 }
 
 function formatDate(value: string) {
@@ -63,6 +63,7 @@ export default function StockManagement() {
 
   const [search, setSearch] = useState('');
   const [assetFilter, setAssetFilter] = useState<'ALL' | AssetType>('ALL');
+  const [exchangeFilter, setExchangeFilter] = useState<'ALL' | ExchangeCode>('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('ticker');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -145,6 +146,9 @@ export default function StockManagement() {
     if (assetFilter !== 'ALL') {
       filtered = filtered.filter((ps) => ps.stock.assetType === assetFilter);
     }
+    if (exchangeFilter !== 'ALL') {
+      filtered = filtered.filter((ps) => ps.stock.exchange?.code === exchangeFilter);
+    }
 
     const sorted = [...filtered].sort((a, b) => {
       let cmp = 0;
@@ -173,7 +177,7 @@ export default function StockManagement() {
 
     // Favorites always float to the top regardless of the chosen sort.
     return sorted.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite));
-  }, [portfolio, search, assetFilter, sortKey, sortDir, quotes]);
+  }, [portfolio, search, assetFilter, exchangeFilter, sortKey, sortDir, quotes]);
 
   const sectorBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
@@ -306,6 +310,26 @@ export default function StockManagement() {
               </button>
             ))}
           </div>
+          <div className="flex gap-1 rounded-md border border-gray-200 bg-white p-1 shadow-sm">
+            {(
+              [
+                { key: 'ALL', label: 'Todas' },
+                { key: 'B3', label: `B3 ${EXCHANGE_FLAGS.B3}` },
+                { key: 'NYSE', label: `NYSE ${EXCHANGE_FLAGS.NYSE}` },
+                { key: 'NASDAQ', label: `NASDAQ ${EXCHANGE_FLAGS.NASDAQ}` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setExchangeFilter(f.key)}
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  exchangeFilter === f.key ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
         {selectedIds.size > 0 && (
           <button
@@ -333,6 +357,7 @@ export default function StockManagement() {
               <th className="px-3 py-2"></th>
               <Header label="Ticker" sortKey="ticker" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <th className="px-3 py-2">Tipo</th>
+              <th className="px-3 py-2">Bolsa</th>
               <Header label="Nome" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Setor" sortKey="sector" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Adicionado em" sortKey="addedAt" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
@@ -373,13 +398,22 @@ export default function StockManagement() {
                       {ASSET_TYPE_LABELS[ps.stock.assetType]}
                     </span>
                   </td>
+                  <td className="px-3 py-2">
+                    {ps.stock.exchange ? (
+                      <span className="text-xs text-gray-600">
+                        {EXCHANGE_FLAGS[ps.stock.exchange.code]} {ps.stock.exchange.code}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-gray-600">{ps.stock.name}</td>
                   <td className="px-3 py-2 text-gray-600">{ps.stock.sector ?? '—'}</td>
                   <td className="px-3 py-2 text-gray-600">{formatDate(ps.addedAt)}</td>
                   <td className="px-3 py-2">
                     {quote ? (
                       <span className={quote.change >= 0 ? 'text-green-600' : 'text-red-600'}>
-                        {formatCurrency(quote.price)}
+                        {formatPriceForExchange(quote.price, quote.exchange)}
                       </span>
                     ) : (
                       <span className="text-gray-400">—</span>
@@ -469,6 +503,11 @@ export default function StockManagement() {
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-gray-900">
                 {detailStock.stock.ticker} — {detailStock.stock.name}
+                {detailStock.stock.exchange && (
+                  <span className="ml-2 text-xs font-normal text-gray-500">
+                    {EXCHANGE_FLAGS[detailStock.stock.exchange.code]} {detailStock.stock.exchange.code}
+                  </span>
+                )}
               </h2>
               <button onClick={() => setDetailStock(null)} className="text-gray-400 hover:text-gray-600">
                 ✕
@@ -485,19 +524,19 @@ export default function StockManagement() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-gray-500">Preço Atual</dt>
-                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.price)}</dd>
+                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.price, detailStock.stock.exchange?.code)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-gray-500">Abertura</dt>
-                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.open)}</dd>
+                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.open, detailStock.stock.exchange?.code)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-gray-500">Mínima do dia</dt>
-                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.low)}</dd>
+                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.low, detailStock.stock.exchange?.code)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-gray-500">Máxima do dia</dt>
-                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.high)}</dd>
+                <dd className="font-medium text-gray-900">{formatCurrency(quotes[detailStock.stock.ticker]?.high, detailStock.stock.exchange?.code)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-gray-500">Nota</dt>

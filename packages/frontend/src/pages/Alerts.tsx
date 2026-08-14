@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAlerts } from '../hooks/useAlerts';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
+import { formatPriceForExchange, EXCHANGE_FLAGS } from '../types';
 import type { Stock } from '../types';
 
 const statusStyles: Record<string, string> = {
@@ -58,14 +59,14 @@ export default function Alerts() {
             <option value="">Select a stock</option>
             {stocks?.map((s) => (
               <option key={s.id} value={s.ticker}>
-                {s.ticker} - {s.name}
+                {s.ticker} - {s.name} {s.exchange ? `(${s.exchange.code})` : ''}
               </option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-gray-600">Upper limit (R$)</label>
+          <label className="mb-1 block text-xs font-medium text-gray-600">Upper limit</label>
           <input
             type="number"
             step="0.01"
@@ -76,7 +77,7 @@ export default function Alerts() {
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-gray-600">Lower limit (R$)</label>
+          <label className="mb-1 block text-xs font-medium text-gray-600">Lower limit</label>
           <input
             type="number"
             step="0.01"
@@ -111,9 +112,20 @@ export default function Alerts() {
           <tbody className="divide-y divide-gray-100">
             {alertsQuery.data?.map((alert) => (
               <tr key={alert.id}>
-                <td className="px-4 py-2 font-medium">{alert.stock.ticker}</td>
-                <td className="px-4 py-2">{alert.upperLimit ? `R$ ${alert.upperLimit.toFixed(2)}` : '—'}</td>
-                <td className="px-4 py-2">{alert.lowerLimit ? `R$ ${alert.lowerLimit.toFixed(2)}` : '—'}</td>
+                <td className="px-4 py-2 font-medium">
+                  {alert.stock.ticker}
+                  {alert.stock.exchange && (
+                    <span className="ml-1.5 text-xs font-normal text-gray-400">
+                      {EXCHANGE_FLAGS[alert.stock.exchange.code]} {alert.stock.exchange.code}
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-2">
+                  {alert.upperLimit ? formatPriceForExchange(alert.upperLimit, alert.stock.exchange?.code ?? 'B3') : '—'}
+                </td>
+                <td className="px-4 py-2">
+                  {alert.lowerLimit ? formatPriceForExchange(alert.lowerLimit, alert.stock.exchange?.code ?? 'B3') : '—'}
+                </td>
                 <td className="px-4 py-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusStyles[alert.status]}`}>
                     {alert.status}

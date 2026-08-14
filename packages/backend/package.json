@@ -2,7 +2,7 @@
   "name": "@b3-stock-monitor/backend",
   "version": "1.0.0",
   "private": true,
-  "description": "B3 Stock Monitor - Backend API (Express + Prisma + Socket.IO)",
+  "description": "Stock Monitor - Backend API (Express + Prisma + Socket.IO)",
   "main": "dist/index.js",
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

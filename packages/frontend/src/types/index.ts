@@ -2,6 +2,7 @@ export type Role = 'ADMIN' | 'USER' | 'USER_PREMIUM_P1';
 export type AlertStatus = 'ACTIVE' | 'TRIGGERED' | 'DISMISSED';
 export type NotificationChannelType = 'BROWSER_PUSH' | 'EMAIL' | 'SMS';
 export type AssetType = 'STOCK' | 'FII';
+export type ExchangeCode = 'B3' | 'NYSE' | 'NASDAQ';
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Admin',
@@ -13,6 +14,49 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   STOCK: 'Ação',
   FII: 'FII',
 };
+
+export interface Exchange {
+  id: string;
+  code: ExchangeCode;
+  name: string;
+  country: string;
+  countryCode: string;
+  currency: string;
+  timezone: string;
+  openTime: string;
+  closeTime: string;
+  isActive: boolean;
+  createdAt: string;
+  flag?: string;
+  currencySymbol?: string;
+  isOpen?: boolean;
+}
+
+export const EXCHANGE_FLAGS: Record<ExchangeCode, string> = {
+  B3: '🇧🇷',
+  NYSE: '🇺🇸',
+  NASDAQ: '🇺🇸',
+};
+
+export const EXCHANGE_CURRENCY_SYMBOLS: Record<ExchangeCode, string> = {
+  B3: 'R$',
+  NYSE: '$',
+  NASDAQ: '$',
+};
+
+export const EXCHANGE_CURRENCIES: Record<ExchangeCode, string> = {
+  B3: 'BRL',
+  NYSE: 'USD',
+  NASDAQ: 'USD',
+};
+
+/** Formats a price using the correct locale/currency for the given exchange (R$ 1.234,56 vs $1,234.56). */
+export function formatPriceForExchange(price: number, exchangeCode: ExchangeCode): string {
+  if (exchangeCode === 'B3') {
+    return price.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+  return price.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
 
 export interface User {
   id: string;
@@ -30,6 +74,8 @@ export interface Stock {
   name: string;
   sector: string | null;
   assetType: AssetType;
+  exchangeId?: string;
+  exchange?: Exchange;
   createdAt: string;
 }
 
@@ -97,6 +143,9 @@ export interface StockQuote {
   changePercent: number;
   volume: number;
   assetType: AssetType;
+  exchange: ExchangeCode;
+  currency: string;
+  currencySymbol: string;
   timestamp: number;
 }
 

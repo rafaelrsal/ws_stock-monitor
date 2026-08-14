@@ -3,6 +3,8 @@ import { AssetType } from '@prisma/client';
 import { authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../utils/errors';
 import * as stockService from '../services/stockService';
+import { EXCHANGES } from '../services/marketDataService';
+import type { ExchangeCode } from '../services/marketDataService';
 
 const router = Router();
 router.use(authMiddleware);
@@ -24,7 +26,10 @@ router.get(
       assetTypeParam && Object.values(AssetType).includes(assetTypeParam as AssetType)
         ? (assetTypeParam as AssetType)
         : undefined;
-    const stocks = await stockService.searchStocks(q, assetType);
+    const exchangeParam = typeof req.query.exchange === 'string' ? req.query.exchange.toUpperCase() : undefined;
+    const exchange =
+      exchangeParam && Object.keys(EXCHANGES).includes(exchangeParam) ? (exchangeParam as ExchangeCode) : undefined;
+    const stocks = await stockService.searchStocks(q, assetType, exchange);
     res.json({ stocks });
   })
 );

@@ -5,7 +5,7 @@ import { apiClient } from '../api/client';
 import { useStockSocket } from '../hooks/useStockSocket';
 import StockCard from '../components/StockCard';
 import type { Portfolio } from '../types';
-import { REFRESH_INTERVAL_OPTIONS } from '../types';
+import { REFRESH_INTERVAL_OPTIONS, EXCHANGE_FLAGS } from '../types';
 
 export default function PortfolioDetail() {
   const { id } = useParams<{ id: string }>();

@@ -13,7 +13,7 @@ export function isValidRefreshInterval(seconds: number): boolean {
 export async function listPortfoliosForUser(userId: string) {
   return prisma.portfolio.findMany({
     where: { userId },
-    include: { stocks: { include: { stock: true } } },
+    include: { stocks: { include: { stock: { include: { exchange: true } } } } },
     orderBy: { createdAt: 'asc' },
   });
 }
@@ -21,7 +21,7 @@ export async function listPortfoliosForUser(userId: string) {
 export async function getPortfolioById(portfolioId: string, userId: string) {
   const portfolio = await prisma.portfolio.findUnique({
     where: { id: portfolioId },
-    include: { stocks: { include: { stock: true } } },
+    include: { stocks: { include: { stock: { include: { exchange: true } } } } },
   });
   if (!portfolio) {
     throw new NotFoundError('Portfolio not found');
@@ -35,7 +35,7 @@ export async function getPortfolioById(portfolioId: string, userId: string) {
 export async function createPortfolio(userId: string, name: string, refreshInterval = 30) {
   return prisma.portfolio.create({
     data: { name, userId, refreshInterval },
-    include: { stocks: { include: { stock: true } } },
+    include: { stocks: { include: { stock: { include: { exchange: true } } } } },
   });
 }
 
@@ -91,7 +91,7 @@ export async function updatePortfolio(
   return prisma.portfolio.update({
     where: { id: portfolioId },
     data,
-    include: { stocks: { include: { stock: true } } },
+    include: { stocks: { include: { stock: { include: { exchange: true } } } } },
   });
 }
 
@@ -113,7 +113,7 @@ export async function addStockToPortfolio(portfolioId: string, userId: string, t
 
   return prisma.portfolioStock.create({
     data: { portfolioId, stockId: stock.id },
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
   });
 }
 
@@ -140,7 +140,7 @@ export async function addStocksBulk(portfolioId: string, userId: string, tickers
   const normalizedTickers = Array.from(new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean)));
 
   for (const ticker of normalizedTickers) {
-    const stock = await prisma.stock.findUnique({ where: { ticker } });
+    const stock = await prisma.stock.findFirst({ where: { ticker } });
     if (!stock) {
       result.notFound.push(ticker);
       continue;
@@ -187,7 +187,7 @@ export async function updatePortfolioStock(
   return prisma.portfolioStock.update({
     where: { portfolioId_stockId: { portfolioId, stockId } },
     data,
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
   });
 }
 
@@ -202,15 +202,17 @@ function csvEscape(value: string): string {
 export async function exportPortfolioStocksCsv(portfolioId: string, userId: string): Promise<string> {
   const portfolio = await getPortfolioById(portfolioId, userId);
 
-  const header = ['Ticker', 'Company Name', 'Sector', 'Date Added', 'Current Price (R$)'];
+  const header = ['Ticker', 'Company Name', 'Sector', 'Exchange', 'Date Added', 'Current Price', 'Currency'];
   const rows = portfolio.stocks.map((ps) => {
     const quote = getCachedQuote(ps.stock.ticker);
     return [
       ps.stock.ticker,
       ps.stock.name,
       ps.stock.sector ?? '',
+      ps.stock.exchange.code,
       ps.addedAt.toISOString(),
       quote ? quote.price.toFixed(2) : '',
+      ps.stock.exchange.currency,
     ]
       .map(csvEscape)
       .join(',');

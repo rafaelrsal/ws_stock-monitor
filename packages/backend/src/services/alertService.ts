@@ -1,7 +1,7 @@
 import { AlertStatus, PrismaClient, Role } from '@prisma/client';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors';
 import { getStockByTicker } from './stockService';
-import type { StockQuote } from './b3DataService';
+import type { StockQuote } from './marketDataService';
 import { sendAlertNotification } from './notificationService';
 
 const prisma = new PrismaClient();
@@ -20,7 +20,7 @@ export function getAlertLimitForRole(role: Role): number | undefined {
 export async function listAlertsForUser(userId: string) {
   return prisma.alert.findMany({
     where: { userId },
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
     orderBy: { createdAt: 'desc' },
   });
 }
@@ -52,7 +52,7 @@ export async function createAlert(
   const stock = await getStockByTicker(ticker);
   return prisma.alert.create({
     data: { userId, stockId: stock.id, upperLimit, lowerLimit },
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
   });
 }
 
@@ -65,7 +65,7 @@ export async function updateAlert(
   return prisma.alert.update({
     where: { id: alertId },
     data,
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
   });
 }
 
@@ -74,7 +74,7 @@ export async function dismissAlert(alertId: string, userId: string) {
   return prisma.alert.update({
     where: { id: alertId },
     data: { status: AlertStatus.DISMISSED },
-    include: { stock: true },
+    include: { stock: { include: { exchange: true } } },
   });
 }
 
@@ -89,7 +89,7 @@ export async function deleteAlert(alertId: string, userId: string) {
  * notifications through the configured channels for the affected user.
  */
 export async function evaluateAlertsForQuote(quote: StockQuote): Promise<void> {
-  const stock = await prisma.stock.findUnique({ where: { ticker: quote.ticker } });
+  const stock = await prisma.stock.findFirst({ where: { ticker: quote.ticker } });
   if (!stock) return;
 
   const activeAlerts = await prisma.alert.findMany({

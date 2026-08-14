@@ -6,7 +6,7 @@ import cron from 'node-cron';
 import { env } from './config/env';
 import { errorHandler } from './utils/errors';
 import { ensureStocksSeeded } from './services/stockService';
-import { markCloseOfDay } from './services/b3DataService';
+import { markCloseOfDay } from './services/marketDataService';
 import { initStockSocket } from './websocket/stockSocket';
 
 import authRoutes from './routes/auth';
@@ -15,6 +15,7 @@ import stockRoutes from './routes/stocks';
 import alertRoutes from './routes/alerts';
 import notificationRoutes from './routes/notifications';
 import adminRoutes from './routes/admin';
+import exchangeRoutes from './routes/exchanges';
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -46,6 +47,7 @@ app.use('/api/stocks', stockRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/exchanges', exchangeRoutes);
 
 // 404 handler for unmatched API routes
 app.use('/api', (_req, res) => {
@@ -68,7 +70,7 @@ async function bootstrap(): Promise<void> {
   await ensureStocksSeeded();
 
   httpServer.listen(env.port, () => {
-    console.log(`B3 Stock Monitor backend listening on port ${env.port} [${env.nodeEnv}]`);
+    console.log(`Stock Monitor backend listening on port ${env.port} [${env.nodeEnv}]`);
   });
 }
 

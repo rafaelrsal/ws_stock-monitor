@@ -23,7 +23,7 @@ export default function Layout() {
     <div className="flex h-screen overflow-hidden">
       <aside className="flex w-64 flex-col border-r border-gray-200 bg-white">
         <div className="border-b border-gray-200 px-6 py-5">
-          <h1 className="text-lg font-bold text-brand-700">B3 Stock Monitor</h1>
+          <h1 className="text-lg font-bold text-brand-700">Stock Monitor</h1>
           <p className="mt-1 truncate text-sm text-gray-600">
             Bem-vindo, {user?.displayName || user?.name}!
           </p>

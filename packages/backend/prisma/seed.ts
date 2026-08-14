@@ -1,10 +1,10 @@
 // Prisma seed script.
 // Run with: npm run prisma:seed --workspace=packages/backend
-// Creates an initial admin user and populates the stocks table with B3 tickers.
+// Creates an initial admin user and populates exchanges + stocks (B3, NYSE, NASDAQ).
 
 import { PrismaClient, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { ALL_TICKERS } from '../src/services/b3DataService';
+import { ALL_TICKERS, EXCHANGES } from '../src/services/marketDataService';
 
 const prisma = new PrismaClient();
 
@@ -27,14 +27,49 @@ async function main() {
   });
   console.log(`Seeded admin user: ${admin.email}`);
 
-  for (const t of ALL_TICKERS) {
-    await prisma.stock.upsert({
-      where: { ticker: t.ticker },
-      update: { name: t.name, sector: t.sector, assetType: t.assetType },
-      create: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType },
+  const exchangeIds: Record<string, string> = {};
+  for (const info of Object.values(EXCHANGES)) {
+    const exchange = await prisma.stockExchange.upsert({
+      where: { code: info.code },
+      update: {
+        name: info.name,
+        country: info.country,
+        countryCode: info.countryCode,
+        currency: info.currency,
+        timezone: info.timezone,
+        openTime: info.openTime,
+        closeTime: info.closeTime,
+      },
+      create: {
+        code: info.code,
+        name: info.name,
+        country: info.country,
+        countryCode: info.countryCode,
+        currency: info.currency,
+        timezone: info.timezone,
+        openTime: info.openTime,
+        closeTime: info.closeTime,
+      },
     });
+    exchangeIds[info.code] = exchange.id;
   }
-  console.log(`Seeded ${ALL_TICKERS.length} B3 assets (stocks + FIIs)`);
+  console.log(`Seeded ${Object.keys(exchangeIds).length} exchanges (B3, NYSE, NASDAQ)`);
+
+  for (const t of ALL_TICKERS) {
+    const exchangeId = exchangeIds[t.exchange];
+    const existing = await prisma.stock.findFirst({ where: { ticker: t.ticker, exchangeId } });
+    if (existing) {
+      await prisma.stock.update({
+        where: { id: existing.id },
+        data: { name: t.name, sector: t.sector, assetType: t.assetType },
+      });
+    } else {
+      await prisma.stock.create({
+        data: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType, exchangeId },
+      });
+    }
+  }
+  console.log(`Seeded ${ALL_TICKERS.length} assets across B3, NYSE and NASDAQ (stocks + FIIs)`);
 }
 
 main()

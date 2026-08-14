@@ -1,4 +1,4 @@
-// B3 Stock Monitor - Prisma Schema
+// Stock Monitor - Prisma Schema
 // Datasource: PostgreSQL
 
 generator client {
@@ -34,16 +34,37 @@ enum AssetType {
   FII // Fundos Imobiliários
 }
 
+enum ExchangeCode {
+  B3 // Brasil, Bolsa, Balcão
+  NYSE // New York Stock Exchange
+  NASDAQ // NASDAQ
+}
+
+model StockExchange {
+  id          String       @id @default(uuid())
+  code        ExchangeCode @unique
+  name        String
+  country     String
+  countryCode String
+  currency    String
+  timezone    String
+  openTime    String
+  closeTime   String
+  isActive    Boolean      @default(true)
+  stocks      Stock[]
+  createdAt   DateTime     @default(now())
+}
+
 model User {
-  id                   String                     @id @default(uuid())
-  email                String                     @unique
+  id                   String                    @id @default(uuid())
+  email                String                    @unique
   name                 String
   displayName          String?
   passwordHash         String
-  role                 Role                       @default(USER)
-  isActive             Boolean                    @default(true)
-  createdAt            DateTime                   @default(now())
-  updatedAt            DateTime                   @updatedAt
+  role                 Role                      @default(USER)
+  isActive             Boolean                   @default(true)
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
   portfolios           Portfolio[]
   alerts               Alert[]
   notificationChannels UserNotificationChannel[]
@@ -77,13 +98,17 @@ model Portfolio {
 
 model Stock {
   id         String           @id @default(uuid())
-  ticker     String           @unique
+  ticker     String
   name       String
   sector     String?
   assetType  AssetType        @default(STOCK)
+  exchangeId String
+  exchange   StockExchange    @relation(fields: [exchangeId], references: [id])
   portfolios PortfolioStock[]
   alerts     Alert[]
   createdAt  DateTime         @default(now())
+
+  @@unique([ticker, exchangeId])
 }
 
 model PortfolioStock {

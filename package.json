@@ -2,7 +2,7 @@
   "name": "b3-stock-monitor",
   "version": "1.0.0",
   "private": true,
-  "description": "B3 Stock Monitoring Web Application - monorepo root",
+  "description": "Stock Monitoring Web Application - monorepo root",
   "workspaces": [
     "packages/backend",
     "packages/frontend"

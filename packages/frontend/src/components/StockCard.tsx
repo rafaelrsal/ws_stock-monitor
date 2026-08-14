@@ -1,3 +1,4 @@
+import { formatPriceForExchange } from '../types';
 import type { StockQuote } from '../types';
 
 interface StockCardProps {
@@ -24,7 +25,14 @@ export default function StockCard({ ticker, name, quote, onRemove }: StockCardPr
       )}
 
       <div className="flex items-baseline justify-between">
-        <span className="text-lg font-bold text-gray-900">{ticker}</span>
+        <span className="text-lg font-bold text-gray-900">
+          {ticker}
+          {quote?.exchange && (
+            <span className="ml-1.5 align-middle text-xs font-normal text-gray-400">
+              {quote.exchange === 'B3' ? '🇧🇷' : '🇺🇸'} {quote.exchange}
+            </span>
+          )}
+        </span>
         <span
           className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
             isPositive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
@@ -38,7 +46,7 @@ export default function StockCard({ ticker, name, quote, onRemove }: StockCardPr
       {name && <p className="truncate text-xs text-gray-500">{name}</p>}
 
       <p className="mt-2 text-2xl font-semibold text-gray-900">
-        {quote ? `R$ ${quote.price.toFixed(2)}` : '—'}
+        {quote ? formatPriceForExchange(quote.price, quote.exchange) : '—'}
       </p>
 
       {/* Sparkline placeholder - TODO: replace with a real chart (e.g. recharts) once historical data is tracked */}

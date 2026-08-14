@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Line,
   LineChart,
@@ -17,8 +17,8 @@ import { apiClient } from '../api/client';
 import { usePortfolioScope } from '../hooks/usePortfolioScope';
 import { useStockSocket } from '../hooks/useStockSocket';
 import { useAlerts } from '../hooks/useAlerts';
-import { REFRESH_INTERVAL_OPTIONS } from '../types';
-import type { StockQuote, AssetType } from '../types';
+import { REFRESH_INTERVAL_OPTIONS, EXCHANGE_FLAGS, formatPriceForExchange } from '../types';
+import type { StockQuote, AssetType, Exchange, ExchangeCode } from '../types';
 
 const CHART_COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777', '#4f46e5', '#65a30d'];
 const SECTOR_COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'];
@@ -41,6 +41,7 @@ function formatVolume(value: number | undefined) {
 
 type SortKey = 'ticker' | 'name' | 'price' | 'change' | 'changePercent' | 'low' | 'high';
 type AssetFilter = 'ALL' | AssetType;
+type ExchangeFilter = 'ALL' | ExchangeCode;
 
 export default function Dashboard() {
   const { selectedPortfolio } = usePortfolioScope();
@@ -48,10 +49,20 @@ export default function Dashboard() {
   const { alertsQuery } = useAlerts();
   const queryClient = useQueryClient();
 
+  const { data: exchanges } = useQuery({
+    queryKey: ['exchanges'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<{ exchanges: Exchange[] }>('/exchanges');
+      return data.exchanges;
+    },
+    staleTime: 60_000,
+  });
+
   const [sortKey, setSortKey] = useState<SortKey>('ticker');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [visibleTickers, setVisibleTickers] = useState<Set<string>>(new Set());
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('ALL');
+  const [exchangeFilter, setExchangeFilter] = useState<ExchangeFilter>('ALL');
 
   const updateInterval = useMutation({
     mutationFn: async (refreshInterval: number) => {
@@ -69,25 +80,34 @@ export default function Dashboard() {
   );
 
   const stocksByTicker = useMemo(() => {
-    const map = new Map<string, { assetType: AssetType; name: string; sector: string | null }>();
+    const map = new Map<string, { assetType: AssetType; name: string; sector: string | null; exchange?: Exchange }>();
     for (const ps of selectedPortfolio?.stocks ?? []) {
-      map.set(ps.stock.ticker, { assetType: ps.stock.assetType, name: ps.stock.name, sector: ps.stock.sector });
+      map.set(ps.stock.ticker, {
+        assetType: ps.stock.assetType,
+        name: ps.stock.name,
+        sector: ps.stock.sector,
+        exchange: ps.stock.exchange,
+      });
     }
     return map;
   }, [selectedPortfolio]);
 
   const tickers = useMemo(
     () =>
-      assetFilter === 'ALL'
-        ? allTickers
-        : allTickers.filter((t) => stocksByTicker.get(t)?.assetType === assetFilter),
-    [allTickers, assetFilter, stocksByTicker]
+      allTickers.filter((t) => {
+        const s = stocksByTicker.get(t);
+        if (assetFilter !== 'ALL' && s?.assetType !== assetFilter) return false;
+        if (exchangeFilter !== 'ALL' && s?.exchange?.code !== exchangeFilter) return false;
+        return true;
+      }),
+    [allTickers, assetFilter, exchangeFilter, stocksByTicker]
   );
 
   const rows = useMemo(() => {
     if (!selectedPortfolio) return [];
     return selectedPortfolio.stocks
       .filter((ps) => assetFilter === 'ALL' || ps.stock.assetType === assetFilter)
+      .filter((ps) => exchangeFilter === 'ALL' || ps.stock.exchange?.code === exchangeFilter)
       .map((ps) => {
         const quote: StockQuote | undefined = quotes[ps.stock.ticker];
         const sparkline = (history[ps.stock.ticker] ?? []).slice(-20).map((p) => ({ price: p.price }));
@@ -101,10 +121,11 @@ export default function Dashboard() {
           high: quote?.high,
           volume: quote?.volume,
           sector: ps.stock.sector ?? 'Sem setor',
+          exchange: ps.stock.exchange?.code ?? quote?.exchange ?? 'B3',
           sparkline,
         };
       });
-  }, [selectedPortfolio, quotes, history, assetFilter]);
+  }, [selectedPortfolio, quotes, history, assetFilter, exchangeFilter]);
 
   const sortedRows = useMemo(() => {
     const copy = [...rows];
@@ -199,6 +220,56 @@ export default function Dashboard() {
     return { totalValue, avgChangePercent, up, down, best, worst };
   }, [rows, rankedByChange]);
 
+  // Global Market Overview: per-exchange stats (all stocks in the portfolio, regardless of the current filters).
+  const globalMarketOverview = useMemo(() => {
+    const byExchange = new Map<ExchangeCode, { count: number; changeSum: number; changeCount: number }>();
+    for (const ps of selectedPortfolio?.stocks ?? []) {
+      const code = ps.stock.exchange?.code ?? 'B3';
+      const entry = byExchange.get(code) ?? { count: 0, changeSum: 0, changeCount: 0 };
+      entry.count += 1;
+      const changePercent = quotes[ps.stock.ticker]?.changePercent;
+      if (changePercent !== undefined) {
+        entry.changeSum += changePercent;
+        entry.changeCount += 1;
+      }
+      byExchange.set(code, entry);
+    }
+    return (['B3', 'NYSE', 'NASDAQ'] as ExchangeCode[])
+      .map((code) => {
+        const entry = byExchange.get(code);
+        const exchangeInfo = exchanges?.find((e) => e.code === code);
+        return {
+          code,
+          count: entry?.count ?? 0,
+          avgChangePercent: entry && entry.changeCount > 0 ? entry.changeSum / entry.changeCount : 0,
+          isOpen: exchangeInfo?.isOpen ?? false,
+        };
+      })
+      .filter((e) => e.count > 0);
+  }, [selectedPortfolio, quotes, exchanges]);
+
+  // Cross-Exchange Comparison: average % change per exchange, for the chart below.
+  const crossExchangeData = useMemo(
+    () => globalMarketOverview.map((e) => ({ exchange: e.code, avgChangePercent: e.avgChangePercent })),
+    [globalMarketOverview]
+  );
+
+  // Currency-Aware Portfolio Value: totals split by currency (BRL vs USD).
+  const currencyTotals = useMemo(() => {
+    let brl = 0;
+    let usd = 0;
+    for (const ps of selectedPortfolio?.stocks ?? []) {
+      const price = quotes[ps.stock.ticker]?.price;
+      if (price === undefined) continue;
+      if ((ps.stock.exchange?.code ?? 'B3') === 'B3') {
+        brl += price;
+      } else {
+        usd += price;
+      }
+    }
+    return { brl, usd };
+  }, [selectedPortfolio, quotes]);
+
   function toggleTicker(ticker: string) {
     setVisibleTickers((prev) => {
       const base = prev.size > 0 ? prev : new Set(tickers);
@@ -270,6 +341,26 @@ export default function Dashboard() {
               </button>
             ))}
           </div>
+          <div className="flex gap-1 rounded-md border border-gray-200 bg-white p-1 shadow-sm">
+            {(
+              [
+                { key: 'ALL', label: 'Todas' },
+                { key: 'B3', label: `B3 ${EXCHANGE_FLAGS.B3}` },
+                { key: 'NYSE', label: `NYSE ${EXCHANGE_FLAGS.NYSE}` },
+                { key: 'NASDAQ', label: `NASDAQ ${EXCHANGE_FLAGS.NASDAQ}` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setExchangeFilter(f.key)}
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                  exchangeFilter === f.key ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -286,6 +377,39 @@ export default function Dashboard() {
               : '—'
           }
         />
+      </div>
+
+      {/* Global Market Overview - per exchange */}
+      {globalMarketOverview.length > 0 && (
+        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-700">Visão Geral por Bolsa</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {globalMarketOverview.map((e) => (
+              <div key={e.code} className="rounded-md border border-gray-100 bg-gray-50 p-3">
+                <p className="text-sm font-semibold text-gray-900">
+                  {EXCHANGE_FLAGS[e.code]} {e.code}
+                </p>
+                <p className="mt-1 text-xs text-gray-500">{e.count} ativo(s) monitorado(s)</p>
+                <p className={`mt-1 text-sm font-semibold ${e.avgChangePercent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {e.avgChangePercent >= 0 ? '▲' : '▼'} {e.avgChangePercent.toFixed(2)}%
+                </p>
+                <span
+                  className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    e.isOpen ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                  }`}
+                >
+                  {e.isOpen ? 'Mercado Aberto' : 'Mercado Fechado'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Currency-Aware Portfolio Value */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <SummaryCard label="Valor BRL" value={currencyTotals.brl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
+        <SummaryCard label="Valor USD" value={currencyTotals.usd.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} />
       </div>
 
       {/* Market Overview Summary */}
@@ -373,9 +497,10 @@ export default function Dashboard() {
           <thead className="bg-gray-50 text-left text-xs font-semibold uppercase text-gray-500">
             <tr>
               <SortableHeader label="Ticker" sortKey="ticker" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+              <th className="px-4 py-2">Bolsa</th>
               <SortableHeader label="Nome" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
-              <SortableHeader label="Preço (R$)" sortKey="price" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
-              <SortableHeader label="Variação (R$)" sortKey="change" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Preço" sortKey="price" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Variação" sortKey="change" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <SortableHeader label="Variação (%)" sortKey="changePercent" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <SortableHeader label="Mín" sortKey="low" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <SortableHeader label="Máx" sortKey="high" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
@@ -389,16 +514,19 @@ export default function Dashboard() {
               return (
                 <tr key={r.ticker}>
                   <td className="px-4 py-2 font-medium text-gray-900">{r.ticker}</td>
+                  <td className="px-4 py-2 text-xs text-gray-500">
+                    {EXCHANGE_FLAGS[r.exchange]} {r.exchange}
+                  </td>
                   <td className="px-4 py-2 text-gray-600">{r.name}</td>
-                  <td className="px-4 py-2">{formatCurrency(r.price)}</td>
+                  <td className="px-4 py-2">{r.price !== undefined ? formatPriceForExchange(r.price, r.exchange) : '—'}</td>
                   <td className={`px-4 py-2 font-medium ${up ? 'text-green-600' : 'text-red-600'}`}>
-                    {r.change !== undefined ? formatCurrency(r.change) : '—'}
+                    {r.change !== undefined ? formatPriceForExchange(r.change, r.exchange) : '—'}
                   </td>
                   <td className={`px-4 py-2 font-medium ${up ? 'text-green-600' : 'text-red-600'}`}>
                     {r.changePercent !== undefined ? `${r.changePercent.toFixed(2)}%` : '—'}
                   </td>
-                  <td className="px-4 py-2 text-gray-600">{formatCurrency(r.low)}</td>
-                  <td className="px-4 py-2 text-gray-600">{formatCurrency(r.high)}</td>
+                  <td className="px-4 py-2 text-gray-600">{r.low !== undefined ? formatPriceForExchange(r.low, r.exchange) : '—'}</td>
+                  <td className="px-4 py-2 text-gray-600">{r.high !== undefined ? formatPriceForExchange(r.high, r.exchange) : '—'}</td>
                   <td className="px-4 py-2">
                     <Sparkline data={r.sparkline} up={up} />
                   </td>
@@ -416,7 +544,7 @@ export default function Dashboard() {
             })}
             {sortedRows.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-6 text-center text-gray-500">
+                <td colSpan={10} className="px-4 py-6 text-center text-gray-500">
                   Nenhuma ação nesta carteira ainda.
                 </td>
               </tr>
@@ -526,6 +654,28 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Cross-Exchange Comparison */}
+      {crossExchangeData.length > 1 && (
+        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-700">Comparação entre Bolsas</h2>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={crossExchangeData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                <XAxis dataKey="exchange" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} width={50} />
+                <Tooltip formatter={(value) => `${Number(value).toFixed(2)}%`} />
+                <Bar dataKey="avgChangePercent" radius={[4, 4, 0, 0]}>
+                  {crossExchangeData.map((d, idx) => (
+                    <Cell key={idx} fill={d.avgChangePercent >= 0 ? '#16a34a' : '#dc2626'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
 
       {/* Active Alerts Summary */}
       <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">

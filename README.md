@@ -1,8 +1,8 @@
-# B3 Stock Monitor
+# Stock Monitor
 
-A real-time stock monitoring web application for B3 (Brasil, Bolsa, Balcão) tickers.
-Track custom portfolios, get live price updates over WebSockets, configure price alerts,
-and receive notifications across browser push, email, and SMS channels.
+A real-time stock monitoring web application supporting multiple exchanges — B3 (Brasil, Bolsa,
+Balcão), NYSE, and NASDAQ. Track custom portfolios, get live price updates over WebSockets,
+configure price alerts, and receive notifications across browser push, email, and SMS channels.
 
 ## Tech Stack
 
@@ -32,8 +32,8 @@ and receive notifications across browser push, email, and SMS channels.
 - **Auth**: JWT access tokens (15 min, sent in `Authorization: Bearer`) + refresh tokens
   (7 days, stored as an httpOnly cookie and in the `RefreshToken` table). The frontend Axios
   client automatically refreshes expired access tokens.
-- **Real-time prices**: `b3DataService` simulates B3 quotes via a bounded random walk for
-  10 well-known tickers (PETR4, VALE3, ITUB4, BBDC4, ABEV3, WEGE3, MGLU3, RENT3, B3SA3, SUZB3).
+- **Real-time prices**: `marketDataService` simulates quotes across all three exchanges via a
+  bounded random walk for 40 tickers (10 B3 stocks, 10 B3 FIIs, 10 NYSE stocks, 10 NASDAQ stocks).
   Replace this service with a real market-data provider when available.
 - **WebSocket rooms**: each portfolio has its own Socket.IO room; the server pushes price
   updates on a per-portfolio timer that respects the portfolio's configured refresh interval
@@ -56,7 +56,7 @@ and receive notifications across browser push, email, and SMS channels.
 │   │       ├── middleware/    auth.ts, roleGuard.ts
 │   │       ├── routes/        auth, portfolios, stocks, alerts, notifications, admin
 │   │       ├── services/      authService, portfolioService, stockService, alertService,
-│   │       │                  notificationService, b3DataService
+│   │       │                  notificationService, marketDataService
 │   │       ├── websocket/     stockSocket.ts
 │   │       └── utils/         errors.ts
 │   └── frontend/           Vite + React SPA
@@ -102,7 +102,7 @@ and receive notifications across browser push, email, and SMS channels.
 
    The seed script creates:
    - An admin user: `admin@stockmonitor.com` / `Admin@123` (override via `SEED_ADMIN_*` env vars)
-   - The 10 supported B3 stocks
+   - The 3 supported exchanges (B3, NYSE, NASDAQ) and 40 stocks/FIIs across them
 
 4. **Run the app in development** (starts both backend and frontend):
 
@@ -141,14 +141,16 @@ See [`.env.example`](./.env.example) for the full list, including:
 
 - **Auth**: register/login/logout/refresh, bcrypt password hashing, role-based access (`ADMIN`, `USER`)
 - **Admin dashboard**: list/create/edit/deactivate users, manage roles
-- **Portfolios**: CRUD, add/remove B3 tickers, configurable refresh interval per portfolio
-- **Real-time prices**: mock B3 data provider + Socket.IO price streaming per portfolio room
+- **Portfolios**: CRUD, add/remove tickers across B3/NYSE/NASDAQ, configurable refresh interval per portfolio
+- **Real-time prices**: mock multi-exchange data provider + Socket.IO price streaming per portfolio room
 - **Price alerts**: upper/lower thresholds, `ACTIVE` → `TRIGGERED` → `DISMISSED` lifecycle
 - **Notifications**: strategy pattern across `BROWSER_PUSH` / `EMAIL` / `SMS`, with history log
+- **Multi-exchange support**: B3 🇧🇷, NYSE 🇺🇸, and NASDAQ 🇺🇸, with currency-aware pricing (BRL/USD),
+  exchange filters, and per-exchange market-open/closed indicators
 
 ## Notes & TODOs
 
-- The B3 price feed is a **mock/random-walk simulation** — swap `b3DataService.ts` for a real
+- The price feed is a **mock/random-walk simulation** — swap `marketDataService.ts` for a real
   market-data integration before production use.
 - The in-memory price cache is a placeholder for Redis in multi-instance deployments (see TODO
   comment in `stockService.ts`).
