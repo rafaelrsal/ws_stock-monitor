@@ -112,14 +112,17 @@ model Stock {
 }
 
 model PortfolioStock {
-  id          String    @id @default(uuid())
-  portfolioId String
-  portfolio   Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
-  stockId     String
-  stock       Stock     @relation(fields: [stockId], references: [id])
-  addedAt     DateTime  @default(now())
-  notes       String?
-  isFavorite  Boolean   @default(false)
+  id            String    @id @default(uuid())
+  portfolioId   String
+  portfolio     Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  stockId       String
+  stock         Stock     @relation(fields: [stockId], references: [id])
+  addedAt       DateTime  @default(now())
+  notes         String?
+  isFavorite    Boolean   @default(false)
+  purchasePrice Float?
+  quantity      Float?
+  purchasedAt   DateTime?
 
   @@unique([portfolioId, stockId])
 }

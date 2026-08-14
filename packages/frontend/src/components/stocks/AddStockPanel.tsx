@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { apiClient } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
-import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS } from '../../types';
+import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS, EXCHANGE_CURRENCY_SYMBOLS } from '../../types';
 import type { Stock, ExchangeCode } from '../../types';
 
 type Tab = 'ticker' | 'bulk' | 'import';
@@ -18,6 +18,9 @@ interface ImportRow {
   ticker: string;
   status: 'found' | 'not-found' | 'already-in-portfolio';
   checked: boolean;
+  purchasePrice?: number;
+  quantity?: number;
+  purchasedAt?: string;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -27,23 +30,52 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-/** Parses a TSV/CSV file's text content into a list of raw ticker strings, skipping a header row if detected. */
-function parseTickerFile(text: string): string[] {
+interface ParsedTickerRow {
+  ticker: string;
+  purchasePrice?: number;
+  quantity?: number;
+  purchasedAt?: string;
+}
+
+/**
+ * Parses a TSV/CSV file's text content into ticker rows, skipping a header row if detected.
+ * Supports optional extra columns (in order): PurchasePrice, Quantity, PurchaseDate.
+ */
+function parseTickerFile(text: string): ParsedTickerRow[] {
   const lines = text
     .split(/\r\n|\n|\r/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
   if (lines.length === 0) return [];
 
-  // Each line may have multiple tab/comma-separated columns; take the first column as the ticker.
-  const cells = lines.map((line) => line.split(/[\t,;]/)[0]?.trim() ?? '');
+  const rows = lines.map((line) => line.split(/[\t,;]/).map((c) => c.trim()));
 
   // Auto-detect and skip a header row (e.g. "Ticker", "Symbol", non-ticker-like text).
-  const first = cells[0]?.toUpperCase();
-  const looksLikeHeader = first === 'TICKER' || first === 'SYMBOL' || first === 'ATIVO' || !/^[A-Z0-9]{4,7}$/.test(first ?? '');
-  const dataCells = looksLikeHeader ? cells.slice(1) : cells;
+  const firstTicker = rows[0]?.[0]?.toUpperCase();
+  const looksLikeHeader =
+    firstTicker === 'TICKER' ||
+    firstTicker === 'SYMBOL' ||
+    firstTicker === 'ATIVO' ||
+    !/^[A-Z0-9]{4,7}$/.test(firstTicker ?? '');
+  const dataRows = looksLikeHeader ? rows.slice(1) : rows;
 
-  return dataCells.map((c) => c.toUpperCase()).filter(Boolean);
+  return dataRows
+    .map((cols): ParsedTickerRow => {
+      const ticker = (cols[0] ?? '').toUpperCase();
+      const purchasePriceRaw = cols[1]?.replace(',', '.');
+      const quantityRaw = cols[2]?.replace(',', '.');
+      const purchasedAtRaw = cols[3];
+      const purchasePrice = purchasePriceRaw ? Number(purchasePriceRaw) : undefined;
+      const quantity = quantityRaw ? Number(quantityRaw) : undefined;
+      const purchasedAt = purchasedAtRaw && !Number.isNaN(new Date(purchasedAtRaw).getTime()) ? purchasedAtRaw : undefined;
+      return {
+        ticker,
+        purchasePrice: purchasePrice !== undefined && !Number.isNaN(purchasePrice) ? purchasePrice : undefined,
+        quantity: quantity !== undefined && !Number.isNaN(quantity) ? quantity : undefined,
+        purchasedAt,
+      };
+    })
+    .filter((r) => r.ticker.length > 0);
 }
 
 export default function AddStockPanel({ portfolioId, existingTickers, onAdded }: AddStockPanelProps) {
@@ -54,6 +86,10 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
   // --- Tab 1: single ticker search ---
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStock, setSelectedStock] = useState<Stock | null>(null);
+  const [showPurchaseInfo, setShowPurchaseInfo] = useState(false);
+  const [purchasePrice, setPurchasePrice] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [purchasedAt, setPurchasedAt] = useState(() => new Date().toISOString().slice(0, 10));
 
   const { data: searchResults } = useQuery({
     queryKey: ['stock-search', searchQuery],
@@ -65,13 +101,17 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
   });
 
   const addSingle = useMutation({
-    mutationFn: async (ticker: string) => {
-      await apiClient.post(`/portfolios/${portfolioId}/stocks`, { ticker });
+    mutationFn: async (payload: { ticker: string; purchasePrice?: number; quantity?: number; purchasedAt?: string }) => {
+      await apiClient.post(`/portfolios/${portfolioId}/stocks`, payload);
     },
-    onSuccess: (_data, ticker) => {
-      showToast(`${ticker} adicionado à carteira.`, 'success');
+    onSuccess: (_data, payload) => {
+      showToast(`${payload.ticker} adicionado à carteira.`, 'success');
       setSearchQuery('');
       setSelectedStock(null);
+      setShowPurchaseInfo(false);
+      setPurchasePrice('');
+      setQuantity('');
+      setPurchasedAt(new Date().toISOString().slice(0, 10));
       onAdded();
     },
     onError: (err) => showToast(errorMessage(err, 'Falha ao adicionar ação.'), 'error'),
@@ -84,7 +124,22 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
       showToast(`${ticker} já está nesta carteira.`, 'error');
       return;
     }
-    addSingle.mutate(ticker);
+    const price = purchasePrice.trim() ? Number(purchasePrice) : undefined;
+    const qty = quantity.trim() ? Number(quantity) : undefined;
+    if (price !== undefined && Number.isNaN(price)) {
+      showToast('Preço de compra inválido.', 'error');
+      return;
+    }
+    if (qty !== undefined && Number.isNaN(qty)) {
+      showToast('Quantidade inválida.', 'error');
+      return;
+    }
+    addSingle.mutate({
+      ticker,
+      purchasePrice: price,
+      quantity: qty,
+      purchasedAt: showPurchaseInfo && purchasedAt ? purchasedAt : undefined,
+    });
   }
 
   // --- Tab 2: bulk multi-select ---
@@ -146,17 +201,30 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
     async (file: File) => {
       setImportSummary(null);
       const text = await file.text();
-      const tickers = Array.from(new Set(parseTickerFile(text)));
+      const parsedRows = parseTickerFile(text);
+      const seen = new Set<string>();
+      const uniqueRows = parsedRows.filter((r) => {
+        if (seen.has(r.ticker)) return false;
+        seen.add(r.ticker);
+        return true;
+      });
 
       // Look up which of the parsed tickers actually exist in the Stock table.
       const { data } = await apiClient.get<{ stocks: Stock[] }>('/stocks');
       const knownTickers = new Set(data.stocks.map((s) => s.ticker));
 
-      const rows: ImportRow[] = tickers.map((ticker) => {
+      const rows: ImportRow[] = uniqueRows.map((r) => {
         let status: ImportRow['status'] = 'found';
-        if (!knownTickers.has(ticker)) status = 'not-found';
-        else if (existingTickers.has(ticker)) status = 'already-in-portfolio';
-        return { ticker, status, checked: status === 'found' };
+        if (!knownTickers.has(r.ticker)) status = 'not-found';
+        else if (existingTickers.has(r.ticker)) status = 'already-in-portfolio';
+        return {
+          ticker: r.ticker,
+          status,
+          checked: status === 'found',
+          purchasePrice: r.purchasePrice,
+          quantity: r.quantity,
+          purchasedAt: r.purchasedAt,
+        };
       });
       setImportRows(rows);
     },
@@ -174,10 +242,25 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
   }
 
   const importBulk = useMutation({
-    mutationFn: async (tickers: string[]) => {
+    mutationFn: async (rows: ImportRow[]) => {
+      const hasPurchaseInfo = rows.some((r) => r.purchasePrice !== undefined || r.quantity !== undefined || r.purchasedAt !== undefined);
+      if (hasPurchaseInfo) {
+        const { data } = await apiClient.post<{ added: string[]; alreadyInPortfolio: string[]; notFound: string[] }>(
+          `/portfolios/${portfolioId}/stocks/bulk-with-info`,
+          {
+            stocks: rows.map((r) => ({
+              ticker: r.ticker,
+              purchasePrice: r.purchasePrice,
+              quantity: r.quantity,
+              purchasedAt: r.purchasedAt,
+            })),
+          }
+        );
+        return data;
+      }
       const { data } = await apiClient.post<{ added: string[]; alreadyInPortfolio: string[]; notFound: string[] }>(
         `/portfolios/${portfolioId}/stocks/bulk`,
-        { tickers }
+        { tickers: rows.map((r) => r.ticker) }
       );
       return data;
     },
@@ -195,9 +278,9 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
   });
 
   function handleImportSubmit() {
-    const tickers = importRows.filter((r) => r.checked && r.status !== 'not-found').map((r) => r.ticker);
-    if (tickers.length === 0) return;
-    importBulk.mutate(tickers);
+    const rows = importRows.filter((r) => r.checked && r.status !== 'not-found');
+    if (rows.length === 0) return;
+    importBulk.mutate(rows);
   }
 
   // Invalidate cached stock lookups so newly-added tickers reflect correctly across tabs.
@@ -230,67 +313,113 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
       </div>
 
       {tab === 'ticker' && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <div className="relative w-full max-w-xs">
-            <input
-              value={selectedStock ? `${selectedStock.ticker} - ${selectedStock.name}` : searchQuery}
-              onChange={(e) => {
-                setSelectedStock(null);
-                setSearchQuery(e.target.value);
-              }}
-              placeholder="Buscar ticker ou nome (ex: PETR4)"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-            />
-            {!selectedStock && searchQuery.trim().length > 0 && searchResults && searchResults.length > 0 && (
-              <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg">
-                {searchResults.map((s) => {
-                  const already = existingTickers.has(s.ticker);
-                  return (
-                    <li key={s.id}>
-                      <button
-                        type="button"
-                        disabled={already}
-                        onClick={() => {
-                          setSelectedStock(s);
-                          setSearchQuery('');
-                        }}
-                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-gray-50 ${
-                          already ? 'cursor-not-allowed text-gray-400' : 'text-gray-700'
-                        }`}
-                      >
-                        <span>
-                          <span className="font-medium">{s.ticker}</span> — {s.name}{' '}
-                          <span
-                            className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                              s.assetType === 'FII' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
-                            }`}
-                          >
-                            {ASSET_TYPE_LABELS[s.assetType]}
-                          </span>
-                          {s.exchange && (
-                            <span className="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
-                              {EXCHANGE_FLAGS[s.exchange.code]} {s.exchange.code}
+        <div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <div className="relative w-full max-w-xs">
+              <input
+                value={selectedStock ? `${selectedStock.ticker} - ${selectedStock.name}` : searchQuery}
+                onChange={(e) => {
+                  setSelectedStock(null);
+                  setSearchQuery(e.target.value);
+                }}
+                placeholder="Buscar ticker ou nome (ex: PETR4)"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              />
+              {!selectedStock && searchQuery.trim().length > 0 && searchResults && searchResults.length > 0 && (
+                <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg">
+                  {searchResults.map((s) => {
+                    const already = existingTickers.has(s.ticker);
+                    return (
+                      <li key={s.id}>
+                        <button
+                          type="button"
+                          disabled={already}
+                          onClick={() => {
+                            setSelectedStock(s);
+                            setSearchQuery('');
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-gray-50 ${
+                            already ? 'cursor-not-allowed text-gray-400' : 'text-gray-700'
+                          }`}
+                        >
+                          <span>
+                            <span className="font-medium">{s.ticker}</span> — {s.name}{' '}
+                            <span
+                              className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                s.assetType === 'FII' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
+                              }`}
+                            >
+                              {ASSET_TYPE_LABELS[s.assetType]}
                             </span>
-                          )}
-                        </span>
-                        {already && <span className="text-xs">já na carteira</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {!selectedStock && searchQuery.trim().length > 0 && searchResults && searchResults.length === 0 && (
-              <p className="mt-1 text-xs text-red-500">Nenhum ativo encontrado para "{searchQuery}".</p>
-            )}
+                            {s.exchange && (
+                              <span className="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                                {EXCHANGE_FLAGS[s.exchange.code]} {s.exchange.code}
+                              </span>
+                            )}
+                          </span>
+                          {already && <span className="text-xs">já na carteira</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {!selectedStock && searchQuery.trim().length > 0 && searchResults && searchResults.length === 0 && (
+                <p className="mt-1 text-xs text-red-500">Nenhum ativo encontrado para "{searchQuery}".</p>
+              )}
+            </div>
+            <button
+              onClick={handleAddSingle}
+              disabled={addSingle.isPending || (!selectedStock && !searchQuery.trim())}
+              className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+            >
+              Adicionar
+            </button>
           </div>
+
           <button
-            onClick={handleAddSingle}
-            disabled={addSingle.isPending || (!selectedStock && !searchQuery.trim())}
-            className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+            type="button"
+            onClick={() => setShowPurchaseInfo((v) => !v)}
+            className="mt-3 text-xs font-medium text-brand-600 hover:underline"
           >
-            Adicionar
+            {showPurchaseInfo ? '▾ Ocultar Informações de Compra' : '▸ Informações de Compra (opcional)'}
           </button>
+
+          {showPurchaseInfo && (
+            <div className="mt-2 grid grid-cols-1 gap-3 rounded-md border border-gray-200 bg-gray-50 p-3 sm:grid-cols-3">
+              <label className="block text-xs text-gray-600">
+                Preço de Compra ({EXCHANGE_CURRENCY_SYMBOLS[selectedStock?.exchange?.code ?? 'B3']})
+                <input
+                  type="number"
+                  step="0.01"
+                  value={purchasePrice}
+                  onChange={(e) => setPurchasePrice(e.target.value)}
+                  className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  placeholder="0.00"
+                />
+              </label>
+              <label className="block text-xs text-gray-600">
+                Quantidade
+                <input
+                  type="number"
+                  step="any"
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                  className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  placeholder="0"
+                />
+              </label>
+              <label className="block text-xs text-gray-600">
+                Data de Compra
+                <input
+                  type="date"
+                  value={purchasedAt}
+                  onChange={(e) => setPurchasedAt(e.target.value)}
+                  className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                />
+              </label>
+            </div>
+          )}
         </div>
       )}
 
@@ -391,7 +520,10 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
             }`}
           >
             <p>Arraste um arquivo .tsv ou .csv aqui, ou clique para selecionar.</p>
-            <p className="mt-1 text-xs text-gray-400">Uma coluna com tickers, um por linha (com ou sem cabeçalho).</p>
+            <p className="mt-1 text-xs text-gray-400">
+              Coluna com tickers, um por linha (com ou sem cabeçalho). Colunas extras opcionais: PurchasePrice, Quantity,
+              PurchaseDate.
+            </p>
             <input
               ref={fileInputRef}
               type="file"

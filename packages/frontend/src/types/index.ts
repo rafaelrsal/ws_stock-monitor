@@ -87,6 +87,9 @@ export interface PortfolioStock {
   addedAt: string;
   notes: string | null;
   isFavorite: boolean;
+  purchasePrice: number | null;
+  quantity: number | null;
+  purchasedAt: string | null;
 }
 
 export interface Portfolio {

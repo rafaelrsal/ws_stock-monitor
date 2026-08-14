@@ -270,6 +270,25 @@ export default function Dashboard() {
     return { brl, usd };
   }, [selectedPortfolio, quotes]);
 
+  // Portfolio Value (purchase-based): Total Invested / Current Value / P&L, grouped by currency.
+  const purchaseValueByCurrency = useMemo(() => {
+    const groups: Record<'BRL' | 'USD', { invested: number; current: number; hasData: boolean }> = {
+      BRL: { invested: 0, current: 0, hasData: false },
+      USD: { invested: 0, current: 0, hasData: false },
+    };
+    for (const ps of selectedPortfolio?.stocks ?? []) {
+      if (ps.purchasePrice == null || ps.quantity == null) continue;
+      const currency: 'BRL' | 'USD' = (ps.stock.exchange?.code ?? 'B3') === 'B3' ? 'BRL' : 'USD';
+      const currentPrice = quotes[ps.stock.ticker]?.price ?? ps.purchasePrice;
+      groups[currency].invested += ps.purchasePrice * ps.quantity;
+      groups[currency].current += currentPrice * ps.quantity;
+      groups[currency].hasData = true;
+    }
+    return groups;
+  }, [selectedPortfolio, quotes]);
+
+  const hasPurchaseData = purchaseValueByCurrency.BRL.hasData || purchaseValueByCurrency.USD.hasData;
+
   function toggleTicker(ticker: string) {
     setVisibleTickers((prev) => {
       const base = prev.size > 0 ? prev : new Set(tickers);
@@ -411,6 +430,53 @@ export default function Dashboard() {
         <SummaryCard label="Valor BRL" value={currencyTotals.brl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} />
         <SummaryCard label="Valor USD" value={currencyTotals.usd.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} />
       </div>
+
+      {/* Portfolio Value - based on purchase price/quantity, grouped by currency */}
+      {hasPurchaseData && (
+        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-700">Valor da Carteira</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {(['BRL', 'USD'] as const)
+              .filter((c) => purchaseValueByCurrency[c].hasData)
+              .map((currency) => {
+                const g = purchaseValueByCurrency[currency];
+                const pnl = g.current - g.invested;
+                const pnlPct = g.invested !== 0 ? (pnl / g.invested) * 100 : 0;
+                const locale = currency === 'BRL' ? 'pt-BR' : 'en-US';
+                const fmt = (v: number) => v.toLocaleString(locale, { style: 'currency', currency });
+                return (
+                  <div key={currency} className="rounded-md border border-gray-100 bg-gray-50 p-3">
+                    <p className="text-sm font-semibold text-gray-900">{currency}</p>
+                    <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
+                      <div>
+                        <p className="text-xs text-gray-500">Total Investido</p>
+                        <p className="font-medium text-gray-900">{fmt(g.invested)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">Valor Atual</p>
+                        <p className="font-medium text-gray-900">{fmt(g.current)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">P&L Total</p>
+                        <p className={`font-semibold ${pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                          {pnl >= 0 ? '+' : ''}
+                          {fmt(pnl)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">P&L %</p>
+                        <p className={`font-semibold ${pnlPct >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                          {pnlPct >= 0 ? '+' : ''}
+                          {pnlPct.toFixed(2)}%
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Market Overview Summary */}
       <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">

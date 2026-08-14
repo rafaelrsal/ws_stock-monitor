@@ -8,7 +8,7 @@ import { useAlerts } from '../hooks/useAlerts';
 import { useToast } from '../hooks/useToast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddStockPanel from '../components/stocks/AddStockPanel';
-import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS, formatPriceForExchange } from '../types';
+import { ASSET_TYPE_LABELS, EXCHANGE_FLAGS, EXCHANGE_CURRENCY_SYMBOLS, formatPriceForExchange } from '../types';
 import type { Portfolio, PortfolioStock, AssetType, ExchangeCode } from '../types';
 
 type SortKey = 'ticker' | 'name' | 'sector' | 'addedAt' | 'price';
@@ -28,6 +28,27 @@ function formatCurrency(value: number | undefined, exchangeCode?: ExchangeCode) 
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString('pt-BR');
+}
+
+function toDateInputValue(value: string | null) {
+  if (!value) return '';
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+interface PnlInfo {
+  totalInvested: number;
+  currentValue: number;
+  pnl: number;
+  pnlPct: number;
+}
+
+function computePnl(ps: PortfolioStock, currentPrice: number | undefined): PnlInfo | null {
+  if (ps.purchasePrice == null || ps.quantity == null || currentPrice == null) return null;
+  const totalInvested = ps.purchasePrice * ps.quantity;
+  const currentValue = currentPrice * ps.quantity;
+  const pnl = currentValue - totalInvested;
+  const pnlPct = totalInvested !== 0 ? (pnl / totalInvested) * 100 : 0;
+  return { totalInvested, currentValue, pnl, pnlPct };
 }
 
 function downloadCsv(content: string, filename: string) {
@@ -72,6 +93,12 @@ export default function StockManagement() {
   const [detailStock, setDetailStock] = useState<PortfolioStock | null>(null);
   const [noteEditId, setNoteEditId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [showPurchaseColumns, setShowPurchaseColumns] = useState(false);
+  const [purchaseDraft, setPurchaseDraft] = useState<{ purchasePrice: string; quantity: string; purchasedAt: string }>({
+    purchasePrice: '',
+    quantity: '',
+    purchasedAt: '',
+  });
 
   function invalidatePortfolio() {
     queryClient.invalidateQueries({ queryKey: ['portfolio', portfolioId] });
@@ -104,7 +131,17 @@ export default function StockManagement() {
   });
 
   const updateStock = useMutation({
-    mutationFn: async ({ stockId, ...data }: { stockId: string; notes?: string | null; isFavorite?: boolean }) => {
+    mutationFn: async ({
+      stockId,
+      ...data
+    }: {
+      stockId: string;
+      notes?: string | null;
+      isFavorite?: boolean;
+      purchasePrice?: number | null;
+      quantity?: number | null;
+      purchasedAt?: string | null;
+    }) => {
       const { data: res } = await apiClient.patch(`/portfolios/${portfolioId}/stocks/${stockId}`, data);
       return res.portfolioStock as PortfolioStock;
     },
@@ -229,6 +266,38 @@ export default function StockManagement() {
     setNoteEditId(null);
   }
 
+  function openDetail(ps: PortfolioStock) {
+    setDetailStock(ps);
+    setPurchaseDraft({
+      purchasePrice: ps.purchasePrice != null ? String(ps.purchasePrice) : '',
+      quantity: ps.quantity != null ? String(ps.quantity) : '',
+      purchasedAt: toDateInputValue(ps.purchasedAt),
+    });
+  }
+
+  function savePurchaseInfo(ps: PortfolioStock) {
+    const purchasePrice = purchaseDraft.purchasePrice.trim() ? Number(purchaseDraft.purchasePrice) : null;
+    const quantity = purchaseDraft.quantity.trim() ? Number(purchaseDraft.quantity) : null;
+    const purchasedAt = purchaseDraft.purchasedAt.trim() ? purchaseDraft.purchasedAt : null;
+    if (purchasePrice != null && Number.isNaN(purchasePrice)) {
+      showToast('Preço de compra inválido.', 'error');
+      return;
+    }
+    if (quantity != null && Number.isNaN(quantity)) {
+      showToast('Quantidade inválida.', 'error');
+      return;
+    }
+    updateStock.mutate(
+      { stockId: ps.stockId, purchasePrice, quantity, purchasedAt },
+      {
+        onSuccess: (updated) => {
+          showToast('Informações de compra atualizadas.', 'success');
+          setDetailStock(updated);
+        },
+      }
+    );
+  }
+
   async function handleExport() {
     try {
       const { data } = await apiClient.get(`/portfolios/${portfolioId}/stocks/export`, { responseType: 'text' });
@@ -251,12 +320,20 @@ export default function StockManagement() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-gray-900">Gestão de Ativos</h1>
-        <button
-          onClick={handleExport}
-          className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          Exportar CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowPurchaseColumns((v) => !v)}
+            className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            {showPurchaseColumns ? 'Ocultar Compra' : 'Mostrar Compra'}
+          </button>
+          <button
+            onClick={handleExport}
+            className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Exportar CSV
+          </button>
+        </div>
       </div>
 
       {/* Quick Stats Bar */}
@@ -362,6 +439,16 @@ export default function StockManagement() {
               <Header label="Setor" sortKey="sector" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Adicionado em" sortKey="addedAt" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               <Header label="Preço Atual" sortKey="price" activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+              {showPurchaseColumns && (
+                <>
+                  <th className="px-3 py-2">Preço Compra</th>
+                  <th className="px-3 py-2">Qtd</th>
+                  <th className="px-3 py-2">Data Compra</th>
+                  <th className="px-3 py-2">Total Investido</th>
+                  <th className="px-3 py-2">Lucro/Prejuízo</th>
+                  <th className="px-3 py-2">L/P %</th>
+                </>
+              )}
               <th className="px-3 py-2">Nota</th>
               <th className="px-3 py-2">Ações</th>
             </tr>
@@ -369,6 +456,7 @@ export default function StockManagement() {
           <tbody className="divide-y divide-gray-100">
             {rows.map((ps) => {
               const quote = quotes[ps.stock.ticker];
+              const pnl = computePnl(ps, quote?.price);
               return (
                 <tr key={ps.id} className={ps.isFavorite ? 'bg-amber-50' : undefined}>
                   <td className="px-3 py-2">
@@ -419,6 +507,40 @@ export default function StockManagement() {
                       <span className="text-gray-400">—</span>
                     )}
                   </td>
+                  {showPurchaseColumns && (
+                    <>
+                      <td className="px-3 py-2 text-gray-600">
+                        {ps.purchasePrice != null ? formatCurrency(ps.purchasePrice, ps.stock.exchange?.code) : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-gray-600">{ps.quantity ?? '—'}</td>
+                      <td className="px-3 py-2 text-gray-600">
+                        {ps.purchasedAt ? formatDate(ps.purchasedAt) : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-gray-600">
+                        {pnl ? formatCurrency(pnl.totalInvested, ps.stock.exchange?.code) : '—'}
+                      </td>
+                      <td className="px-3 py-2">
+                        {pnl ? (
+                          <span className={pnl.pnl >= 0 ? 'text-green-600' : 'text-red-600'}>
+                            {pnl.pnl >= 0 ? '+' : ''}
+                            {formatCurrency(pnl.pnl, ps.stock.exchange?.code)}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        {pnl ? (
+                          <span className={pnl.pnlPct >= 0 ? 'text-green-600' : 'text-red-600'}>
+                            {pnl.pnlPct >= 0 ? '+' : ''}
+                            {pnl.pnlPct.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                    </>
+                  )}
                   <td className="min-w-[140px] px-3 py-2">
                     {noteEditId === ps.id ? (
                       <div className="flex items-center gap-1">
@@ -442,7 +564,7 @@ export default function StockManagement() {
                     )}
                   </td>
                   <td className="space-x-2 whitespace-nowrap px-3 py-2">
-                    <button onClick={() => setDetailStock(ps)} className="text-xs font-medium text-brand-600 hover:underline">
+                    <button onClick={() => openDetail(ps)} className="text-xs font-medium text-brand-600 hover:underline">
                       Detalhes
                     </button>
                     <button
@@ -463,7 +585,7 @@ export default function StockManagement() {
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-4 py-10 text-center text-gray-500">
+                <td colSpan={showPurchaseColumns ? 16 : 10} className="px-4 py-10 text-center text-gray-500">
                   {portfolio.stocks.length === 0 ? (
                     <div>
                       <p className="mb-2 text-base font-medium text-gray-600">Nenhum ativo nesta carteira ainda.</p>
@@ -543,6 +665,59 @@ export default function StockManagement() {
                 <dd className="max-w-[60%] text-right font-medium text-gray-900">{detailStock.notes || '—'}</dd>
               </div>
             </dl>
+
+            <div className="mt-4 border-t border-gray-200 pt-4">
+              <h3 className="mb-2 text-sm font-semibold text-gray-900">Informações de Compra</h3>
+              <div className="space-y-2">
+                <label className="block text-xs text-gray-500">
+                  Preço de Compra ({EXCHANGE_CURRENCY_SYMBOLS[detailStock.stock.exchange?.code ?? 'B3']})
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={purchaseDraft.purchasePrice}
+                    onChange={(e) => setPurchaseDraft((d) => ({ ...d, purchasePrice: e.target.value }))}
+                    className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  Quantidade
+                  <input
+                    type="number"
+                    step="any"
+                    value={purchaseDraft.quantity}
+                    onChange={(e) => setPurchaseDraft((d) => ({ ...d, quantity: e.target.value }))}
+                    className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  Data de Compra
+                  <input
+                    type="date"
+                    value={purchaseDraft.purchasedAt}
+                    onChange={(e) => setPurchaseDraft((d) => ({ ...d, purchasedAt: e.target.value }))}
+                    className="mt-0.5 w-full rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  />
+                </label>
+                {(() => {
+                  const pnl = computePnl(detailStock, quotes[detailStock.stock.ticker]?.price);
+                  return pnl ? (
+                    <p className="text-xs text-gray-600">
+                      Total Investido: {formatCurrency(pnl.totalInvested, detailStock.stock.exchange?.code)} · L/P:{' '}
+                      <span className={pnl.pnl >= 0 ? 'text-green-600' : 'text-red-600'}>
+                        {formatCurrency(pnl.pnl, detailStock.stock.exchange?.code)} ({pnl.pnlPct.toFixed(2)}%)
+                      </span>
+                    </p>
+                  ) : null;
+                })()}
+                <button
+                  onClick={() => savePurchaseInfo(detailStock)}
+                  disabled={updateStock.isPending}
+                  className="rounded-md bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                >
+                  Salvar Informações de Compra
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

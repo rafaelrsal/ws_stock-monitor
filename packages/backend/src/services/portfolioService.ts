@@ -74,6 +74,9 @@ export async function createPortfolioWithOptionalCopy(
       stockId: ps.stockId,
       notes: ps.notes,
       isFavorite: ps.isFavorite,
+      purchasePrice: ps.purchasePrice,
+      quantity: ps.quantity,
+      purchasedAt: ps.purchasedAt,
     })),
     skipDuplicates: true,
   });
@@ -100,7 +103,26 @@ export async function deletePortfolio(portfolioId: string, userId: string) {
   await prisma.portfolio.delete({ where: { id: portfolioId } });
 }
 
-export async function addStockToPortfolio(portfolioId: string, userId: string, ticker: string) {
+export interface PurchaseInfo {
+  purchasePrice?: number | null;
+  quantity?: number | null;
+  purchasedAt?: string | null;
+}
+
+function parsePurchasedAt(value?: string | null): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date;
+}
+
+export async function addStockToPortfolio(
+  portfolioId: string,
+  userId: string,
+  ticker: string,
+  purchaseInfo: PurchaseInfo = {}
+) {
   await getPortfolioById(portfolioId, userId); // ownership check
   const stock = await getStockByTicker(ticker);
 
@@ -112,7 +134,13 @@ export async function addStockToPortfolio(portfolioId: string, userId: string, t
   }
 
   return prisma.portfolioStock.create({
-    data: { portfolioId, stockId: stock.id },
+    data: {
+      portfolioId,
+      stockId: stock.id,
+      purchasePrice: purchaseInfo.purchasePrice ?? undefined,
+      quantity: purchaseInfo.quantity ?? undefined,
+      purchasedAt: parsePurchasedAt(purchaseInfo.purchasedAt) ?? undefined,
+    },
     include: { stock: { include: { exchange: true } } },
   });
 }
@@ -159,6 +187,49 @@ export async function addStocksBulk(portfolioId: string, userId: string, tickers
   return result;
 }
 
+/** Adds multiple tickers (each with optional purchase info) to a portfolio in one pass. */
+export async function addStocksBulkWithInfo(
+  portfolioId: string,
+  userId: string,
+  stocks: Array<{ ticker: string } & PurchaseInfo>
+): Promise<BulkAddResult> {
+  await getPortfolioById(portfolioId, userId); // ownership check
+
+  const result: BulkAddResult = { added: [], alreadyInPortfolio: [], notFound: [] };
+  const seen = new Set<string>();
+
+  for (const entry of stocks) {
+    const ticker = entry.ticker.trim().toUpperCase();
+    if (!ticker || seen.has(ticker)) continue;
+    seen.add(ticker);
+
+    const stock = await prisma.stock.findFirst({ where: { ticker } });
+    if (!stock) {
+      result.notFound.push(ticker);
+      continue;
+    }
+    const existing = await prisma.portfolioStock.findUnique({
+      where: { portfolioId_stockId: { portfolioId, stockId: stock.id } },
+    });
+    if (existing) {
+      result.alreadyInPortfolio.push(ticker);
+      continue;
+    }
+    await prisma.portfolioStock.create({
+      data: {
+        portfolioId,
+        stockId: stock.id,
+        purchasePrice: entry.purchasePrice ?? undefined,
+        quantity: entry.quantity ?? undefined,
+        purchasedAt: parsePurchasedAt(entry.purchasedAt) ?? undefined,
+      },
+    });
+    result.added.push(ticker);
+  }
+
+  return result;
+}
+
 /** Removes multiple stocks (by PortfolioStock id or stock id) from a portfolio in one pass. */
 export async function removeStocksBulk(portfolioId: string, userId: string, stockIds: string[]): Promise<number> {
   await getPortfolioById(portfolioId, userId); // ownership check
@@ -168,12 +239,12 @@ export async function removeStocksBulk(portfolioId: string, userId: string, stoc
   return count;
 }
 
-/** Updates the notes and/or favorite flag on a single portfolio stock entry. */
+/** Updates the notes, favorite flag, and/or purchase info on a single portfolio stock entry. */
 export async function updatePortfolioStock(
   portfolioId: string,
   userId: string,
   stockId: string,
-  data: { notes?: string | null; isFavorite?: boolean }
+  data: { notes?: string | null; isFavorite?: boolean } & PurchaseInfo
 ) {
   await getPortfolioById(portfolioId, userId); // ownership check
 
@@ -184,9 +255,16 @@ export async function updatePortfolioStock(
     throw new NotFoundError('Stock not found in this portfolio');
   }
 
+  const { purchasedAt, ...rest } = data;
+  const updateData: Record<string, unknown> = { ...rest };
+  const parsedPurchasedAt = parsePurchasedAt(purchasedAt);
+  if (parsedPurchasedAt !== undefined) {
+    updateData.purchasedAt = parsedPurchasedAt;
+  }
+
   return prisma.portfolioStock.update({
     where: { portfolioId_stockId: { portfolioId, stockId } },
-    data,
+    data: updateData,
     include: { stock: { include: { exchange: true } } },
   });
 }
@@ -202,17 +280,45 @@ function csvEscape(value: string): string {
 export async function exportPortfolioStocksCsv(portfolioId: string, userId: string): Promise<string> {
   const portfolio = await getPortfolioById(portfolioId, userId);
 
-  const header = ['Ticker', 'Company Name', 'Sector', 'Exchange', 'Date Added', 'Current Price', 'Currency'];
+  const header = [
+    'Ticker',
+    'Company Name',
+    'Sector',
+    'Exchange',
+    'Date Added',
+    'Current Price',
+    'Currency',
+    'Purchase Price',
+    'Quantity',
+    'Purchase Date',
+    'Total Invested',
+    'Current Value',
+    'P&L',
+    'P&L %',
+  ];
   const rows = portfolio.stocks.map((ps) => {
     const quote = getCachedQuote(ps.stock.ticker);
+    const currentPrice = quote?.price;
+    const totalInvested =
+      ps.purchasePrice != null && ps.quantity != null ? ps.purchasePrice * ps.quantity : undefined;
+    const currentValue = currentPrice != null && ps.quantity != null ? currentPrice * ps.quantity : undefined;
+    const pnl = totalInvested != null && currentValue != null ? currentValue - totalInvested : undefined;
+    const pnlPct = pnl != null && totalInvested ? (pnl / totalInvested) * 100 : undefined;
     return [
       ps.stock.ticker,
       ps.stock.name,
       ps.stock.sector ?? '',
       ps.stock.exchange.code,
       ps.addedAt.toISOString(),
-      quote ? quote.price.toFixed(2) : '',
+      currentPrice != null ? currentPrice.toFixed(2) : '',
       ps.stock.exchange.currency,
+      ps.purchasePrice != null ? ps.purchasePrice.toFixed(2) : '',
+      ps.quantity != null ? String(ps.quantity) : '',
+      ps.purchasedAt ? ps.purchasedAt.toISOString().slice(0, 10) : '',
+      totalInvested != null ? totalInvested.toFixed(2) : '',
+      currentValue != null ? currentValue.toFixed(2) : '',
+      pnl != null ? pnl.toFixed(2) : '',
+      pnlPct != null ? pnlPct.toFixed(2) : '',
     ]
       .map(csvEscape)
       .join(',');

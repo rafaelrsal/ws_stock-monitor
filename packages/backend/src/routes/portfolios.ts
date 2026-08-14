@@ -18,12 +18,30 @@ const updateSchema = z.object({
   refreshInterval: z.number().int().optional(),
 });
 
+const purchaseInfoSchema = z.object({
+  purchasePrice: z.number().positive().nullable().optional(),
+  quantity: z.number().positive().nullable().optional(),
+  purchasedAt: z.string().min(1).nullable().optional(),
+});
+
 const stockSchema = z.object({
   ticker: z.string().min(1),
-});
+}).merge(purchaseInfoSchema);
 
 const bulkAddSchema = z.object({
   tickers: z.array(z.string().min(1)).min(1),
+});
+
+const bulkAddWithInfoSchema = z.object({
+  stocks: z
+    .array(
+      z
+        .object({
+          ticker: z.string().min(1),
+        })
+        .merge(purchaseInfoSchema)
+    )
+    .min(1),
 });
 
 const bulkRemoveSchema = z.object({
@@ -33,7 +51,7 @@ const bulkRemoveSchema = z.object({
 const patchStockSchema = z.object({
   notes: z.string().max(1000).nullable().optional(),
   isFavorite: z.boolean().optional(),
-});
+}).merge(purchaseInfoSchema);
 
 router.get(
   '/',
@@ -108,10 +126,12 @@ router.post(
     const parsed = stockSchema.safeParse(req.body);
     if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
 
+    const { ticker, ...purchaseInfo } = parsed.data;
     const portfolioStock = await portfolioService.addStockToPortfolio(
       req.params.id,
       req.user!.sub,
-      parsed.data.ticker
+      ticker,
+      purchaseInfo
     );
     res.status(201).json({ portfolioStock });
   })
@@ -124,6 +144,17 @@ router.post(
     if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
 
     const result = await portfolioService.addStocksBulk(req.params.id, req.user!.sub, parsed.data.tickers);
+    res.status(201).json(result);
+  })
+);
+
+router.post(
+  '/:id/stocks/bulk-with-info',
+  asyncHandler(async (req, res) => {
+    const parsed = bulkAddWithInfoSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError(parsed.error.errors[0]?.message ?? 'Invalid input');
+
+    const result = await portfolioService.addStocksBulkWithInfo(req.params.id, req.user!.sub, parsed.data.stocks);
     res.status(201).json(result);
   })
 );
