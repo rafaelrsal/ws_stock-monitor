@@ -7,6 +7,7 @@ on:
       - rafaelsan-microsoft-scaffold-b3-stock-monitor
     paths:
       - 'packages/backend/**'
+      - 'Dockerfile'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 
@@ -16,35 +17,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Login to Azure
+        uses: azure/login@v2
         with:
-          node-version: '22'
-          cache: 'npm'
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma Client
-        working-directory: packages/backend
-        run: npx prisma generate
-
-      - name: Build backend
-        run: npm run build:backend
-
-      - name: Prepare deployment package
+      - name: Build and push to ACR
         run: |
-          mkdir -p deploy
-          cp -r packages/backend/dist deploy/
-          cp -r packages/backend/prisma deploy/
-          cp packages/backend/package.json deploy/
-          cp package-lock.json deploy/
-          cd deploy && npm install --omit=dev --ignore-scripts
-          npx prisma generate
+          az acr build \
+            --registry acrstockmonitor \
+            --resource-group rg-stock-monitor \
+            --image stock-monitor-api:${{ github.sha }} \
+            --image stock-monitor-api:latest \
+            .
 
-      - name: Deploy to Azure Web App
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: 'app-stock-monitor-api'
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: deploy
+      - name: Deploy to App Service
+        run: |
+          az webapp config container set \
+            --resource-group rg-stock-monitor \
+            --name app-stock-monitor-api \
+            --container-image-name acrstockmonitor.azurecr.io/stock-monitor-api:${{ github.sha }} \
+            --container-registry-url https://acrstockmonitor.azurecr.io
+          az webapp restart \
+            --resource-group rg-stock-monitor \
+            --name app-stock-monitor-api
