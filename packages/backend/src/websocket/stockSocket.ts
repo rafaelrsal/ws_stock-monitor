@@ -26,7 +26,16 @@ async function broadcastPortfolioPrices(io: SocketIOServer, portfolioId: string)
   });
   if (!portfolio) return;
 
-  const quotes = portfolio.stocks.map((ps) => fetchLatestQuote(ps.stock.ticker));
+  const quotes = portfolio.stocks
+    .map((ps) => {
+      try {
+        return fetchLatestQuote(ps.stock.ticker);
+      } catch (err) {
+        console.warn(`Skipping ticker ${ps.stock.ticker}: ${err instanceof Error ? err.message : err}`);
+        return null;
+      }
+    })
+    .filter((q): q is NonNullable<typeof q> => q !== null);
 
   io.to(portfolioRoom(portfolioId)).emit('price:update', {
     portfolioId,

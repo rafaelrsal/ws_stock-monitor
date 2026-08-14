@@ -199,7 +199,27 @@ initState();
 function stepTicker(ticker: string): StockQuote {
   const state = priceState.get(ticker);
   if (!state) {
-    throw new Error(`Unknown ticker: ${ticker}`);
+    // Defensive fallback: a ticker present in the DB but missing from the mock
+    // price engine (e.g. stale seed data) should never break the whole
+    // broadcast — return a neutral placeholder quote instead of throwing.
+    console.warn(`marketDataService: unknown ticker "${ticker}", returning placeholder quote`);
+    const fallback: StockQuote = {
+      ticker,
+      price: 0,
+      previousClose: 0,
+      open: 0,
+      high: 0,
+      low: 0,
+      change: 0,
+      changePercent: 0,
+      volume: 0,
+      assetType: 'STOCK',
+      exchange: 'B3',
+      currency: EXCHANGES.B3.currency,
+      currencySymbol: EXCHANGES.B3.currencySymbol,
+      timestamp: Date.now(),
+    };
+    return fallback;
   }
 
   let volatility = 0.005; // 0.5% default (B3 stocks)

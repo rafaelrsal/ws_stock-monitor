@@ -101,7 +101,13 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
   });
 
   const addSingle = useMutation({
-    mutationFn: async (payload: { ticker: string; purchasePrice?: number; quantity?: number; purchasedAt?: string }) => {
+    mutationFn: async (payload: {
+      ticker: string;
+      stockId?: string;
+      purchasePrice?: number;
+      quantity?: number;
+      purchasedAt?: string;
+    }) => {
       await apiClient.post(`/portfolios/${portfolioId}/stocks`, payload);
     },
     onSuccess: (_data, payload) => {
@@ -136,6 +142,9 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
     }
     addSingle.mutate({
       ticker,
+      // Prefer the exact stockId from the selected search result so the correct
+      // exchange listing is used even if the same ticker exists on more than one.
+      stockId: selectedStock?.id,
       purchasePrice: price,
       quantity: qty,
       purchasedAt: showPurchaseInfo && purchasedAt ? purchasedAt : undefined,
@@ -177,7 +186,12 @@ export default function AddStockPanel({ portfolioId, existingTickers, onAdded }:
     mutationFn: async (tickers: string[]) => {
       const { data } = await apiClient.post<{ added: string[]; alreadyInPortfolio: string[]; notFound: string[] }>(
         `/portfolios/${portfolioId}/stocks/bulk`,
-        { tickers }
+        {
+          tickers,
+          // Scope the resolution to the currently selected exchange tab so a ticker
+          // that exists on more than one exchange resolves unambiguously.
+          exchangeCode: bulkExchangeFilter !== 'ALL' ? bulkExchangeFilter : undefined,
+        }
       );
       return data;
     },

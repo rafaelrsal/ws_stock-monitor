@@ -1,5 +1,5 @@
 import { AssetType, PrismaClient } from '@prisma/client';
-import { NotFoundError } from '../utils/errors';
+import { BadRequestError, NotFoundError } from '../utils/errors';
 import { ALL_TICKERS, EXCHANGES, getQuote } from './marketDataService';
 import type { StockQuote, ExchangeCode } from './marketDataService';
 
@@ -38,18 +38,50 @@ export async function searchStocks(query: string, assetType?: AssetType, exchang
   });
 }
 
-export async function getStockByTicker(ticker: string) {
-  // Ticker is no longer globally unique (compound-unique with exchangeId), but
-  // in practice real-world tickers from B3/NYSE/NASDAQ in this seed data never
-  // collide, so a first-match lookup is sufficient for this simulation.
-  const stock = await prisma.stock.findFirst({
-    where: { ticker: ticker.toUpperCase() },
-    include: { exchange: true },
-  });
-  if (!stock) {
-    throw new NotFoundError(`Stock with ticker ${ticker} not found`);
+export async function getStockByTicker(ticker: string, exchangeCode?: ExchangeCode) {
+  // Ticker is no longer globally unique (compound-unique with exchangeId). If an
+  // exchangeCode is given, resolve unambiguously to that exchange's listing. If
+  // not, and the ticker exists on more than one exchange, ask the caller to
+  // disambiguate rather than silently returning an arbitrary match.
+  return resolveStockByTicker(ticker, exchangeCode);
+}
+
+/**
+ * Resolves a stock either by exact `stockId` (unambiguous) or by `ticker`
+ * (optionally scoped to a specific `exchangeCode`). Throws BadRequestError if
+ * the ticker matches stocks on more than one exchange and no exchangeCode was
+ * given, so callers never silently get an arbitrary exchange's listing.
+ */
+export async function resolveStock(params: { stockId?: string; ticker?: string; exchangeCode?: ExchangeCode }) {
+  if (params.stockId) {
+    const stock = await prisma.stock.findUnique({ where: { id: params.stockId }, include: { exchange: true } });
+    if (!stock) {
+      throw new NotFoundError(`Stock with id ${params.stockId} not found`);
+    }
+    return stock;
   }
-  return stock;
+  if (!params.ticker) {
+    throw new BadRequestError('Either stockId or ticker is required');
+  }
+  return resolveStockByTicker(params.ticker, params.exchangeCode);
+}
+
+async function resolveStockByTicker(ticker: string, exchangeCode?: ExchangeCode) {
+  const normalizedTicker = ticker.toUpperCase();
+  const where: Record<string, unknown> = { ticker: normalizedTicker };
+  if (exchangeCode) where.exchange = { code: exchangeCode };
+
+  const matches = await prisma.stock.findMany({ where, include: { exchange: true } });
+  if (matches.length === 0) {
+    throw new NotFoundError(`Stock with ticker ${normalizedTicker} not found`);
+  }
+  if (matches.length > 1) {
+    const exchanges = matches.map((m) => m.exchange.code).join(', ');
+    throw new BadRequestError(
+      `Ticker ${normalizedTicker} exists on multiple exchanges (${exchanges}); specify exchangeCode to disambiguate`
+    );
+  }
+  return matches[0];
 }
 
 /** Ensures the three supported exchanges exist in the database, returning them keyed by code. */
@@ -87,12 +119,11 @@ export async function ensureStocksSeeded() {
   const exchanges = await ensureExchangesSeeded();
   for (const t of ALL_TICKERS) {
     const exchangeId = exchanges[t.exchange].id;
-    const existing = await prisma.stock.findFirst({ where: { ticker: t.ticker, exchangeId } });
-    if (!existing) {
-      await prisma.stock.create({
-        data: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType as AssetType, exchangeId },
-      });
-    }
+    await prisma.stock.upsert({
+      where: { ticker_exchangeId: { ticker: t.ticker, exchangeId } },
+      update: {},
+      create: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType as AssetType, exchangeId },
+    });
   }
 }
 

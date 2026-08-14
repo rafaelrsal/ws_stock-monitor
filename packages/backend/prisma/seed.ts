@@ -57,17 +57,11 @@ async function main() {
 
   for (const t of ALL_TICKERS) {
     const exchangeId = exchangeIds[t.exchange];
-    const existing = await prisma.stock.findFirst({ where: { ticker: t.ticker, exchangeId } });
-    if (existing) {
-      await prisma.stock.update({
-        where: { id: existing.id },
-        data: { name: t.name, sector: t.sector, assetType: t.assetType },
-      });
-    } else {
-      await prisma.stock.create({
-        data: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType, exchangeId },
-      });
-    }
+    await prisma.stock.upsert({
+      where: { ticker_exchangeId: { ticker: t.ticker, exchangeId } },
+      update: { name: t.name, sector: t.sector, assetType: t.assetType },
+      create: { ticker: t.ticker, name: t.name, sector: t.sector, assetType: t.assetType, exchangeId },
+    });
   }
   console.log(`Seeded ${ALL_TICKERS.length} assets across B3, NYSE and NASDAQ (stocks + FIIs)`);
 }

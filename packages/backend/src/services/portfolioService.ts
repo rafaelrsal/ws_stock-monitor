@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors';
-import { getStockByTicker, getCachedQuote } from './stockService';
+import { getStockByTicker, getCachedQuote, resolveStock } from './stockService';
+import type { ExchangeCode } from './marketDataService';
 
 const prisma = new PrismaClient();
 
@@ -117,14 +118,20 @@ function parsePurchasedAt(value?: string | null): Date | null | undefined {
   return date;
 }
 
+export interface StockIdentifier {
+  ticker?: string;
+  stockId?: string;
+  exchangeCode?: ExchangeCode;
+}
+
 export async function addStockToPortfolio(
   portfolioId: string,
   userId: string,
-  ticker: string,
+  identifier: StockIdentifier,
   purchaseInfo: PurchaseInfo = {}
 ) {
   await getPortfolioById(portfolioId, userId); // ownership check
-  const stock = await getStockByTicker(ticker);
+  const stock = await resolveStock(identifier);
 
   const existing = await prisma.portfolioStock.findUnique({
     where: { portfolioId_stockId: { portfolioId, stockId: stock.id } },
@@ -161,15 +168,22 @@ export interface BulkAddResult {
 }
 
 /** Adds multiple tickers to a portfolio in one pass, skipping duplicates and unknown tickers. */
-export async function addStocksBulk(portfolioId: string, userId: string, tickers: string[]): Promise<BulkAddResult> {
+export async function addStocksBulk(
+  portfolioId: string,
+  userId: string,
+  tickers: string[],
+  exchangeCode?: ExchangeCode
+): Promise<BulkAddResult> {
   await getPortfolioById(portfolioId, userId); // ownership check
 
   const result: BulkAddResult = { added: [], alreadyInPortfolio: [], notFound: [] };
   const normalizedTickers = Array.from(new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean)));
 
   for (const ticker of normalizedTickers) {
-    const stock = await prisma.stock.findFirst({ where: { ticker } });
-    if (!stock) {
+    let stock;
+    try {
+      stock = await resolveStock({ ticker, exchangeCode });
+    } catch {
       result.notFound.push(ticker);
       continue;
     }
@@ -187,11 +201,11 @@ export async function addStocksBulk(portfolioId: string, userId: string, tickers
   return result;
 }
 
-/** Adds multiple tickers (each with optional purchase info) to a portfolio in one pass. */
+/** Adds multiple tickers (each with optional purchase info and exchange context) to a portfolio in one pass. */
 export async function addStocksBulkWithInfo(
   portfolioId: string,
   userId: string,
-  stocks: Array<{ ticker: string } & PurchaseInfo>
+  stocks: Array<{ ticker: string; stockId?: string; exchangeCode?: ExchangeCode } & PurchaseInfo>
 ): Promise<BulkAddResult> {
   await getPortfolioById(portfolioId, userId); // ownership check
 
@@ -203,8 +217,10 @@ export async function addStocksBulkWithInfo(
     if (!ticker || seen.has(ticker)) continue;
     seen.add(ticker);
 
-    const stock = await prisma.stock.findFirst({ where: { ticker } });
-    if (!stock) {
+    let stock;
+    try {
+      stock = await resolveStock({ ticker, stockId: entry.stockId, exchangeCode: entry.exchangeCode });
+    } catch {
       result.notFound.push(ticker);
       continue;
     }
